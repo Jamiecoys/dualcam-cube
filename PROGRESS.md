@@ -63,3 +63,12 @@ Continuity Camera.
 **Not yet verified**
 - The preview window and space/q keys (needs a person at the keyboard).
 - Skew under 50 ms on a real solve.
+
+## Decisions (2026-12-01)
+
+- **Offline first.** Reconstruction runs after the solve from the saved videos; nothing needs to run live.
+- **Mac camera (cam0) is the main source and the reference clock.** The iPhone (cam1) is a helper: its
+  timestamps are shifted onto the Mac's clock by a delay measured from the two videos after the solve (start each
+  recording with three sharp shakes of the cube visible to both cameras). If that delay drifts within a solve,
+  switch capture to AVFoundation directly for per-frame capture times (OpenCV gives none: `POS_MSEC` is −1).
+- **Milestone 6 (live mode) is deferred**, kept as a later idea, not dropped.
