@@ -66,26 +66,34 @@ class Rig:
         fps: float = 30,
         size: tuple[int, int] = (1280, 720),
         preroll_s: float = PREROLL_S,
+        reopen: Callable[[str], tuple[int, FrameSource, str]] | None = None,
     ):
-        """`sources`: per camera (name, OpenCV index, a function that opens it)."""
+        """`sources`: per camera (name, OpenCV index, a function that opens it). `reopen(name)`: find a camera again
+        by its name (indexes change when a camera comes and goes) and open it: (index, source, its full name)."""
         self.root = root
         self.fps = fps
         self.size = size
         self.cams: list[CameraThread] = []
         self.indices: list[int] = []
         self.errors: list[str] = []
+        self.missing: dict[int, str] = {}  # cameras asked for that did not open, by their id: reconnect may add them
         for cam_id, (name, index, open_source) in enumerate(sources):
             try:
                 self.cams.append(CameraThread(cam_id, open_source(), name).start())
                 self.indices.append(index)
             except Exception as e:  # a camera that will not open is reported, the other still works
                 self.errors.append(f"{name}: {e}")
+                self.missing[cam_id] = name
         self._lock = threading.Lock()
         self.take: Take | None = None
         self.scramble: str = ""
+        self.preroll_s = preroll_s
         self.prerolls = {c.cam_id: Preroll(preroll_s) for c in self.cams}
         for c in self.cams:
             c.attach(self.prerolls[c.cam_id])
+        self._reopen = reopen
+        self._last_try: dict[int, float] = {}
+        self.reconnects: dict[int, str] = {}  # what the last reconnect of each camera did
 
     def latest(self, cam_id: int) -> np.ndarray | None:
         for c in self.cams:
@@ -99,9 +107,18 @@ class Rig:
             take = self.take
         return {
             "cameras": [
-                {"id": c.cam_id, "name": c.name, "fps": round(c.fps(), 1), "error": c.error} for c in self.cams
+                {
+                    "id": c.cam_id,
+                    "name": c.name,
+                    "fps": round(c.fps() if self.silent_s(c) < 2 else 0.0, 1),
+                    "error": c.error,
+                    "silent_s": round(min(self.silent_s(c), 9999), 1),
+                    "reconnect": self.reconnects.get(c.cam_id),
+                }
+                for c in self.cams
             ],
             "errors": self.errors,
+            "missing": [{"id": i, "name": n, "reconnect": self.reconnects.get(i)} for i, n in self.missing.items()],
             "scramble": self.scramble,
             "recording": None
             if take is None
@@ -190,12 +207,63 @@ class Rig:
             path = path.rename(target)
         return path
 
+    def silent_s(self, cam: CameraThread) -> float:
+        """Seconds since the camera's last frame (infinite: never one)."""
+        f = cam.latest()
+        return float("inf") if f is None else (time.monotonic_ns() - f.t_ns) / 1e9
+
+    def reconnect(self, cam_id: int) -> str:
+        """Close a camera and open it again, found by its name: wakes an iPhone's Continuity Camera that dropped.
+        Not while recording."""
+        if self._reopen is None:
+            return "can't reconnect cameras here"
+        with self._lock:
+            if self.take is not None:
+                return "not while recording"
+        self._last_try[cam_id] = time.monotonic()
+        pos = next((i for i, c in enumerate(self.cams) if c.cam_id == cam_id), None)
+        if pos is None and cam_id not in self.missing:
+            return "no such camera"
+        if pos is not None:
+            name = self.cams[pos].name
+            self.cams[pos].attach(None)
+            self.cams[pos].stop()
+        else:
+            name = self.missing[cam_id]
+        try:
+            index, source, name = self._reopen(name)
+        except Exception as e:
+            self.reconnects[cam_id] = f"{name} not found: {e}"
+            return self.reconnects[cam_id]
+        new = CameraThread(cam_id, source, name).start()
+        self.prerolls.setdefault(cam_id, Preroll(self.preroll_s))
+        new.attach(self.prerolls[cam_id])
+        if pos is not None:
+            self.cams[pos], self.indices[pos] = new, index
+        else:  # a camera missing at start: in its place, ids in order
+            self.missing.pop(cam_id)
+            self.errors = [e for e in self.errors if not e.startswith(f"{name}:")]
+            self.cams.append(new)
+            self.indices.append(index)
+            order = sorted(range(len(self.cams)), key=lambda i: self.cams[i].cam_id)
+            self.cams = [self.cams[i] for i in order]
+            self.indices = [self.indices[i] for i in order]
+        self.reconnects[cam_id] = f"reopened {name} (camera {index})"
+        return self.reconnects[cam_id]
+
     def tick(self) -> None:
-        """Stop a recording left running too long (called from the app's status polling)."""
+        """Called from the app's status polling: stop a recording left running too long, and reopen a camera that
+        has sent nothing for 5 s (at most every 10 s, never while recording)."""
         with self._lock:
             take = self.take
         if take is not None and self._elapsed_ms(take) > MAX_RECORDING_S * 1000:
             self.stop({"abandoned": True})
+            take = None
+        if take is None and self._reopen is not None:
+            stale = [c.cam_id for c in self.cams if self.silent_s(c) > 5] + list(self.missing)
+            for cam_id in stale:
+                if time.monotonic() - self._last_try.get(cam_id, 0) > 10:
+                    self.reconnect(cam_id)
 
     def close(self) -> None:
         self.stop()

@@ -51,6 +51,11 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         calibrated = sorted(calibration.load(root))
         return {**rig.status(), "jobs": jobs.all(), "calibrated": [c.name for c in rig.cams if c.name in calibrated]}
 
+    @app.post("/api/live/cameras/{cam_id}/reconnect")
+    def reconnect(cam_id: int) -> dict:
+        """Close the camera and open it again by name (wakes an iPhone's Continuity Camera that dropped)."""
+        return {"camera": cam_id, "result": rig.reconnect(cam_id)}
+
     @app.get("/api/live/preview/{cam_id}")
     def preview(cam_id: int) -> StreamingResponse:
         import cv2

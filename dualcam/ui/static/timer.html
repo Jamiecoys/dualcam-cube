@@ -70,6 +70,8 @@
   .pill { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--line); color: var(--muted); }
   .pill.ok { background: var(--good-soft); color: var(--good); }
   .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  button.small { font-size: 12px; padding: 2px 8px; }
+  .cam .recon { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .cam ul, .overall ul { margin: 7px 0 0; padding-left: 18px; color: var(--warn); font-size: 13px; }
   .faces { display: flex; gap: 4px; margin-top: 7px; align-items: center; font-size: 12px; color: var(--muted); }
   .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
@@ -342,10 +344,25 @@ async function check() {
     if (r.ok) renderCheck(await r.json());
   } finally { checking = false; }
 }
+async function reconnect(id, missing) {
+  const card = $(missing ? `miss${id}` : `cam${id}`);
+  card.querySelector(".recon").textContent = "Reconnecting… (an iPhone can take a few seconds to wake)";
+  const r = await (await fetch(`/api/live/cameras/${id}/reconnect`, {method: "POST"})).json();
+  card.querySelector(".recon").textContent = r.result;
+  if (missing && r.result.startsWith("reopened")) location.reload();   // its preview and check panel appear
+}
 async function status() {
   const r = await fetch("/api/live/status");
   if (!r.ok) return;
   const s = await r.json();
+  for (const c of s.cameras) {   // a camera that has stopped sending pictures
+    const card = $(`cam${c.id}`);
+    if (!card) continue;
+    if (c.silent_s > 3) { card.querySelector(".pill").className = "pill warn"; card.querySelector(".pill").textContent = "no picture"; }
+    if (c.reconnect) card.querySelector(".recon").textContent = `Last reconnect: ${c.reconnect}`;
+  }
+  for (const m of s.missing || []) { const card = $(`miss${m.id}`); if (card && m.reconnect) card.querySelector(".recon").textContent = m.reconnect; }
+  if (s.cameras.some(c => !document.getElementById(`cam${c.id}`))) location.reload();   // one came back by itself
   $("rec").classList.toggle("on", !!s.recording);
   $("recText").textContent = s.recording ? `recording ${s.recording.seconds.toFixed(0)} s` : "not recording (starts with space)";
   if (!s.recording && armed && st === "scramble") { armed = null; }
@@ -362,8 +379,13 @@ async function init() {
   } else {
     const s = await r.json();
     $("cams").innerHTML = s.cameras.map(c => `<div class="cam" id="cam${c.id}"><div class="top"><b>${esc(c.name)}</b>
-      <span class="pill">…</span></div><img src="/api/live/preview/${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div></div>`).join("")
-      + s.errors.map(e => `<div class="cam"><b>Camera problem</b><ul><li>${esc(e)}</li></ul></div>`).join("");
+      <span><span class="pill">…</span> <button class="small" data-reconnect="${c.id}" title="Close this camera and open it again">Reconnect</button></span></div>
+      <img src="/api/live/preview/${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div><div class="note recon"></div></div>`).join("")
+      + (s.missing || []).map(m => `<div class="cam" id="miss${m.id}"><div class="top"><b>${esc(m.name)}: not connected</b>
+          <button class="small" data-reconnect="${m.id}" data-missing="1">Reconnect</button></div>
+        <ul><li>Keep the iPhone near the Mac, locked, with Wi-Fi and Bluetooth on, signed in to the same Apple Account.</li>
+          <li>Mount it so it is still, rear camera towards the cube.</li></ul><div class="note recon">${esc(m.reconnect || "")}</div></div>`).join("");
+    document.querySelectorAll("[data-reconnect]").forEach(b => b.onclick = () => reconnect(+b.dataset.reconnect, !!b.dataset.missing));
     newScramble();
     setInterval(check, 2500);
     setInterval(verifyScramble, 1500);

@@ -146,3 +146,27 @@ def test_process_button_queues_a_session(app):
         time.sleep(0.05)
     assert client.post(f"/api/sessions/{sid}/process").json()["job"] in ("queued", "reading", "decoding")
     assert client.post("/api/sessions/20990101-000000/process").status_code == 404
+
+
+def test_reconnect_reopens_a_silent_camera_and_adds_a_missing_one(tmp_path):
+    opened = []
+
+    def reopen(name):
+        opened.append(name)
+        return 7, FakeSource(30), name + " (found)"
+
+    def broken():
+        raise RuntimeError("not listed")
+
+    rig = Rig([("fake A", 0, lambda: FakeSource(30)), ("iphone", -1, broken)], tmp_path, reopen=reopen)
+    try:
+        assert [c.cam_id for c in rig.cams] == [0] and rig.missing == {1: "iphone"}
+        assert "reopened" in rig.reconnect(1)  # the missing one comes in, in its place
+        assert [c.cam_id for c in rig.cams] == [0, 1] and rig.cams[1].name == "iphone (found)" and not rig.missing
+        assert "reopened" in rig.reconnect(0)
+        rig.set_scramble("R U")
+        rig.start()
+        assert rig.reconnect(0) == "not while recording"
+        assert opened == ["iphone", "fake A"]
+    finally:
+        rig.close()

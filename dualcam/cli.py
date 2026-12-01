@@ -311,13 +311,28 @@ def _cmd_app(args: argparse.Namespace) -> int:
     for spec in (args.cam0, args.cam1):
         try:
             index = resolve(spec, cams)
-        except ValueError as e:
+            name = cams[index].name if index < len(cams) else f"camera {index}"
+            sources.append((name, index, lambda i=index: open_opencv(i, args.width, args.height, args.fps)))
+        except ValueError as e:  # not listed now (an iPhone asleep): kept in its place, the app retries it
             print(f"warning: {e}", file=sys.stderr)
-            continue
-        name = cams[index].name if index < len(cams) else f"camera {index}"
-        sources.append((name, index, lambda i=index: open_opencv(i, args.width, args.height, args.fps)))
+
+            def missing(e=e):
+                raise RuntimeError(str(e))
+
+            sources.append((spec, -1, missing))
     args.root.mkdir(parents=True, exist_ok=True)
-    rig = Rig(sources, args.root, args.fps, (args.width, args.height))
+
+    def reopen(name: str):
+        """Find a camera again by its exact name (macOS renumbers cameras as they come and go) and open it."""
+        found = system_cameras()
+        index = next((i for i, c in enumerate(found) if c.name == name), None)
+        if index is None:  # asked for by part of its name ("iphone") when it was missing at start
+            index = next((i for i, c in enumerate(found) if name.lower() in c.name.lower()), None)
+        if index is None:
+            raise RuntimeError("macOS does not list it: keep the phone near the Mac, Wi-Fi and Bluetooth on")
+        return index, open_opencv(index, args.width, args.height, args.fps), found[index].name
+
+    rig = Rig(sources, args.root, args.fps, (args.width, args.height), reopen=reopen)
     for e in rig.errors:
         print(f"warning: {e}", file=sys.stderr)
     url = f"http://127.0.0.1:{args.port}/"
