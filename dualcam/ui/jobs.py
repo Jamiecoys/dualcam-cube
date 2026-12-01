@@ -21,11 +21,14 @@ class Jobs:
         self._current: subprocess.Popen | None = None  # the step running now
         self._current_id: str | None = None
         self._skip: set[str] = set()
+        self._dirs: dict[str, Path] = {}
         self._thread = threading.Thread(target=self._loop, name="jobs", daemon=True)
         self._thread.start()
 
     def add(self, session: Path) -> None:
+        (session / "skipped").unlink(missing_ok=True)  # processing asked for: no longer skipped
         with self._lock:
+            self._dirs[session.name] = session
             self._skip.discard(session.name)
             self._queue.append(session)
             self._state[session.name] = "queued"
@@ -38,6 +41,7 @@ class Jobs:
             if before not in ("queued", "reading", "decoding"):
                 return before
             self._skip.add(session_id)
+            dirs = [s for s in self._queue if s.name == session_id]
             self._queue = deque(s for s in self._queue if s.name != session_id)
             self._state[session_id] = "skipped"
             proc = self._current if self._current_id == session_id else None
@@ -47,7 +51,31 @@ class Jobs:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        for d in dirs + ([self._dirs[session_id]] if session_id in self._dirs else []):
+            if d.is_dir():
+                (d / "skipped").touch(exist_ok=True)  # remembered across restarts of the app
         return before
+
+    def resume(self, root: Path) -> list[str]:
+        """Queue every timed solve in `root` not processed yet (a restart of the app lost its queue), oldest first;
+        ones skipped stay skipped."""
+        import json
+
+        found = []
+        for d in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
+            try:
+                timer = json.loads((d / "session.json").read_text()).get("timer") or {}
+            except (OSError, ValueError):
+                continue
+            if (
+                "start" in timer
+                and "stop" in timer
+                and not (d / "moves.json").exists()
+                and not (d / "skipped").exists()
+            ):
+                self.add(d)
+                found.append(d.name)
+        return found
 
     def state(self, session_id: str) -> str | None:
         with self._lock:

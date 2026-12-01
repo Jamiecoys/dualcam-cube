@@ -36,6 +36,7 @@ def _summary(path: Path) -> dict:
         "decoded": (path / "moves.json").exists(),
         "read": (path / "readings.jsonl").exists(),
         "penalty": meta.get("penalty"),
+        "skipped": (path / "skipped").exists(),
     }
     timer = meta.get("timer") or {}
     if "start" in timer and "stop" in timer:

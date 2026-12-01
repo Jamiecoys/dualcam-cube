@@ -43,6 +43,14 @@
   .times .t { font-weight: 600; text-align: right; }
   .times .info { color: var(--muted); font-size: 12px; }
   .times button.skip { margin-left: 6px; padding: 0 7px; font-size: 11px; }
+  .times tr.skipped td { opacity: .5; }
+  .times tr.skipped .t { text-decoration: line-through; text-decoration-color: var(--muted); }
+  .times .skiptag { color: var(--muted); font-size: 11px; border: 1px dashed var(--line); border-radius: 8px; padding: 0 6px; }
+  .times a.again { color: var(--accent); font-size: 11px; margin-left: 6px; cursor: pointer; opacity: 1; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+           opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .toast.on { opacity: 1; }
   .pbar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 4px; overflow: hidden; }
   .pbar span { display: block; height: 100%; background: var(--accent); transition: width .5s; }
   .centre { display: flex; flex-direction: column; align-items: center; padding: 22px 24px; gap: 10px; min-width: 0; }
@@ -166,26 +174,48 @@ function renderTimes() {
   $("times").innerHTML = timed.map((s, i) => {
     const t = s.penalty === "DNF" ? `DNF(${fmt(s.timer_ms)})` : fmt(value(s)) + (s.penalty === "+2" ? "+" : "");
     const info = s.solve_ms != null ? [s.moves && `${s.moves} moves`, s.oll && `OLL ${s.oll}`, s.pll && `PLL ${s.pll}`].filter(Boolean).join(" · ")
-      : s.job === "failed" ? "couldn't reconstruct" : s.job === "skipped" ? "skipped (process it from Solves)" : s.job ? `${s.job}… ${s.progress ? Math.round(s.progress.fraction * 100) + "%" : ""}`
+      : s.job === "failed" ? "couldn't reconstruct" : (s.job === "skipped" || s.skipped) ? "" : s.job ? `${s.job}… ${s.progress ? Math.round(s.progress.fraction * 100) + "%" : ""}`
       : s.decoded ? "not followed" : "not processed";
     const bar = s.job && s.job !== "done" && s.job !== "failed"
       ? `<div class="pbar"><span style="width:${s.progress ? s.progress.fraction * 100 : 2}%"></span></div>` : "";
     const active = ["queued", "reading", "decoding"].includes(s.job);
     const skipBtn = active ? ` <button class="small skip" data-skip="${esc(s.id)}" title="Don't analyse this solve now (you can process it later from Solves)">skip</button>` : "";
-    return `<tr data-id="${esc(s.id)}"><td class="n">${timed.length - i}</td><td class="t">${esc(t)}</td>
-      <td class="info">${esc(info)}${skipBtn}${bar}</td></tr>`;
+    const skipped = (s.job === "skipped" || s.skipped) && s.solve_ms == null;
+    const skipTag = skipped ? `<span class="skiptag">⏭ skipped</span><a class="again" data-again="${esc(s.id)}" title="Analyse it after all">process</a>` : "";
+    return `<tr data-id="${esc(s.id)}" class="${skipped ? "skipped" : ""}"><td class="n">${timed.length - i}</td><td class="t">${esc(t)}</td>
+      <td class="info">${esc(info)}${skipTag}${skipBtn}${bar}</td></tr>`;
   }).join("");
   document.querySelectorAll("#times tr").forEach(tr => tr.onclick = () => location.href = `/solves#${tr.dataset.id}`);
   document.querySelectorAll("[data-skip]").forEach(b => b.onclick = async e => {
     e.stopPropagation();
     b.disabled = true;
+    b.textContent = "skipping…";
+    const row = b.closest("tr");
+    row.classList.add("skipped");
+    const time = row.querySelector(".t").textContent;
     await fetch(`/api/sessions/${b.dataset.skip}/skip`, {method: "POST"});
+    toast(`Skipped ${time}: it won't be analysed. Press "process" on it to analyse it later.`);
+    loadSessions();
+  });
+  document.querySelectorAll("[data-again]").forEach(a => a.onclick = async e => {
+    e.stopPropagation();
+    await fetch(`/api/sessions/${a.dataset.again}/process`, {method: "POST"});
+    toast("Queued for analysis.");
     loadSessions();
   });
 }
 async function loadSessions() {
   sessions = await (await fetch("/api/sessions")).json();
   renderTimes();
+}
+
+function toast(text) {
+  let t = document.querySelector(".toast");
+  if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
+  t.textContent = text;
+  t.classList.add("on");
+  clearTimeout(t._hide);
+  t._hide = setTimeout(() => t.classList.remove("on"), 3500);
 }
 
 // ---- scramble and recording

@@ -205,3 +205,26 @@ def test_frame_snapshot_is_a_jpeg(app):
     r = client.get("/api/live/frame/0")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
     assert client.get("/api/live/frame/9").status_code == 404
+
+
+def test_resume_queues_unprocessed_timed_solves_but_not_skipped_ones(tmp_path):
+    from dualcam.ui.jobs import Jobs
+
+    def session(name, timed=True, done=False, skipped=False):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "session.json").write_text(json.dumps({"timer": {"start": 1, "stop": 2} if timed else {}}))
+        if done:
+            (d / "moves.json").write_text("{}")
+        if skipped:
+            (d / "skipped").touch()
+
+    session("20261201-100000")
+    session("20261201-100100", done=True)
+    session("20261201-100200", skipped=True)
+    session("20261201-100300", timed=False)
+    ran = []
+    jobs = Jobs(run=lambda step, s: ran.append(s.name) or True)
+    assert jobs.resume(tmp_path) == ["20261201-100000"]
+    time.sleep(0.3)
+    assert ran == ["20261201-100000", "20261201-100000"]  # read, then decode

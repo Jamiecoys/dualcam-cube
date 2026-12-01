@@ -134,7 +134,7 @@ async function loadList() {
     const when = s.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2 $4:$5");
     const t = s.timer_ms != null ? (s.penalty === "DNF" ? "DNF" : fmt(s.timer_ms + (s.penalty === "+2" ? 2000 : 0))) : s.solve_ms != null ? fmt(s.solve_ms) : null;
     const what = t ? `${t}${s.moves ? " · " + s.moves + " moves" : ""}${s.pll ? " · " + esc(s.pll) : ""}`
-      : s.decoded ? "not followed" : s.read ? "read, not decoded" : "recorded";
+      : s.skipped ? "⏭ skipped" : s.job ? `${s.job}…` : s.decoded ? "not followed" : s.read ? "read, not decoded" : "recorded";
     return `<button data-id="${esc(s.id)}"><div class="when">${when}</div><div class="meta">${what}</div></button>`;
   }).join("");
   nav.querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", `#${b.dataset.id}`); show(b.dataset.id); });

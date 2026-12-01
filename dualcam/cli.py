@@ -295,6 +295,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 def _cmd_app(args: argparse.Namespace) -> int:
     """The timer app: both cameras live, set-up check, hold-space timer recording each solve, background decoding."""
+    import subprocess
     import threading
     import webbrowser
 
@@ -339,10 +340,17 @@ def _cmd_app(args: argparse.Namespace) -> int:
     print(f"DualCam timer at {url} (ctrl-C to stop)")
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    jobs = Jobs()
+    # Processing left running by an earlier run of the app (it restarted): stopped, then everything not processed
+    # queued again, so nothing is lost or processed twice
+    subprocess.run(["pkill", "-f", r"-m dualcam (read .*--no-debug|decode .*--solve-only)"], capture_output=True)
+    resumed = jobs.resume(args.root)
+    if resumed:
+        print(f"processing again: {', '.join(resumed)}")
     try:
         # the camera previews are endless streams: don't wait for them to finish when stopping
         uvicorn.run(
-            create_app(args.root, rig, Jobs()),
+            create_app(args.root, rig, jobs),
             host="127.0.0.1",
             port=args.port,
             log_level="warning",
