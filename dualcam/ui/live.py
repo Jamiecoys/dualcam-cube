@@ -31,9 +31,44 @@ class Penalty(BaseModel):
     penalty: str | None = None
 
 
+def fresh_camera_names() -> list[str]:
+    """The cameras macOS lists, asked from a new process: a long-running process without a Cocoa run loop keeps the
+    list it saw at start (an iPhone that connects later never shows up in it)."""
+    import subprocess
+    import sys
+
+    code = "from dualcam.capture.devices import system_cameras\nfor c in system_cameras(): print(c.name)"
+    try:
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return []
+    return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+def restart_app(rig: Rig) -> None:
+    """Start the app again in place (same command line): the cameras are listed afresh. Cameras released first."""
+    import os
+    import sys
+
+    rig.close()
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
 def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir, models_dir: Path) -> None:
     models: dict = {}
     check_lock = threading.Lock()
+    last_fresh = {"t": 0.0}
+
+    def busy() -> bool:
+        return rig.take is not None or any(v in ("queued", "reading", "decoding") for v in jobs.all().values())
+
+    def restart_if_listed(names: list[str]) -> bool:
+        """A camera the app cannot see but macOS now lists: restart the app (not while recording or processing)."""
+        listed = fresh_camera_names()
+        if busy() or not any(n == m or n.lower() in m.lower() for n in names for m in listed):
+            return False
+        threading.Timer(0.5, restart_app, args=(rig,)).start()
+        return True
 
     def _models():
         if not models:
@@ -48,13 +83,34 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         from dualcam.capture import calibration
 
         rig.tick()
+        # a camera still missing: every 15 s, ask macOS afresh whether it is there now
+        restarting = False
+        if rig.missing and time.monotonic() - last_fresh["t"] > 15:
+            last_fresh["t"] = time.monotonic()
+            restarting = restart_if_listed(list(rig.missing.values()))
         calibrated = sorted(calibration.load(root))
-        return {**rig.status(), "jobs": jobs.all(), "calibrated": [c.name for c in rig.cams if c.name in calibrated]}
+        return {
+            **rig.status(),
+            "jobs": jobs.all(),
+            "calibrated": [c.name for c in rig.cams if c.name in calibrated],
+            "restarting": restarting,
+        }
 
     @app.post("/api/live/cameras/{cam_id}/reconnect")
     def reconnect(cam_id: int) -> dict:
-        """Close the camera and open it again by name (wakes an iPhone's Continuity Camera that dropped)."""
-        return {"camera": cam_id, "result": rig.reconnect(cam_id)}
+        """Close the camera and open it again by name (wakes an iPhone's Continuity Camera that dropped). When this
+        process cannot see it but macOS lists it now, the app restarts to pick it up."""
+        result = rig.reconnect(cam_id)
+        if result.startswith("reopened"):
+            return {"camera": cam_id, "result": result}
+        name = rig.missing.get(cam_id) or next((c.name for c in rig.cams if c.cam_id == cam_id), "")
+        if name and restart_if_listed([name]):
+            return {
+                "camera": cam_id,
+                "result": "macOS lists it now: restarting the app to pick it up…",
+                "restarting": True,
+            }
+        return {"camera": cam_id, "result": result}
 
     @app.get("/api/live/preview/{cam_id}")
     def preview(cam_id: int) -> StreamingResponse:

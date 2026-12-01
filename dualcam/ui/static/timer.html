@@ -349,12 +349,24 @@ async function reconnect(id, missing) {
   card.querySelector(".recon").textContent = "Reconnecting… (an iPhone can take a few seconds to wake)";
   const r = await (await fetch(`/api/live/cameras/${id}/reconnect`, {method: "POST"})).json();
   card.querySelector(".recon").textContent = r.result;
+  if (r.restarting) return waitForRestart();
   if (missing && r.result.startsWith("reopened")) location.reload();   // its preview and check panel appear
 }
+async function waitForRestart() {
+  // the app restarts itself to see a camera that connected after it started: reload when it answers again
+  $("hint").textContent = "Restarting the app to pick up the camera…";
+  await new Promise(r => setTimeout(r, 2500));
+  for (let i = 0; i < 40; i++) {
+    try { if ((await fetch("/api/live/status")).ok) return location.reload(); } catch (e) { /* not up yet */ }
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
 async function status() {
-  const r = await fetch("/api/live/status");
+  let r;
+  try { r = await fetch("/api/live/status"); } catch (e) { return; }
   if (!r.ok) return;
   const s = await r.json();
+  if (s.restarting) return waitForRestart();
   for (const c of s.cameras) {   // a camera that has stopped sending pictures
     const card = $(`cam${c.id}`);
     if (!card) continue;
