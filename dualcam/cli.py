@@ -257,6 +257,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"cameras {spec}:")
         result = decode_session(args.session, _cams(spec), _options(args), hold=hold)
         hold = result["hold"]  # found once, with both cameras
+        if spec == "both":  # the app shows this one
+            (args.session / "moves.json").write_text(json.dumps(result, indent=2))
         for part in result["parts"]:
             rows.append(
                 {

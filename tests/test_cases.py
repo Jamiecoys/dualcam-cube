@@ -73,3 +73,30 @@ def test_pll_skip_and_cycles():
 @pytest.mark.parametrize("name", list(OLL_ALGS))
 def test_every_oll_alg_is_recognised(name):
     assert name_oll(case_state(OLL_ALGS[name], "x2", "U2"), "D") is not None
+
+
+def test_57_oll_algs_are_57_distinct_cases_touching_only_the_last_layer():
+    from dualcam.analysis.cases import _held_perms
+
+    assert len(OLL_ALGS) == 57
+    states = {}
+    rotations = [f"{a} {b}".strip() for a in ["", "x", "x2", "x'", "z", "z'"] for b in ["", "y", "y2", "y'"]]
+    for name, alg in OLL_ALGS.items():
+        c = Cube.solved().apply(alg)
+        # an alg may end turned as a whole (a wide move in it): centres back home first
+        c = next(
+            c.apply(r) for r in rotations if all(int(x) // 9 == k for k, x in enumerate(c.apply(r).stickers[4::9]))
+        )
+        moved = set(np.nonzero(c.stickers != np.arange(54))[0].tolist())
+        ll = set(range(9)) | {s for f in (1, 2, 4, 5) for s in range(f * 9, f * 9 + 3)}
+        assert moved <= ll, name
+        states[name] = case_state(alg, "x2")
+        # the case is not oriented, and the alg orients it
+        assert name_oll(states[name], "D") is not None
+    for a in OLL_ALGS:
+        orients = [
+            b
+            for b in OLL_ALGS
+            if any(np.all((states[a][p])[27:36] == states[a][p][31]) for p in _held_perms(OLL_ALGS[b], "D"))
+        ]
+        assert orients == [a], (a, orients)
