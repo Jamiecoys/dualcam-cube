@@ -193,6 +193,63 @@ def _cmd_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cams(spec: str) -> set[int] | None:
+    return None if spec == "both" else {int(c) for c in spec.split(",")}
+
+
+def _options(args: argparse.Namespace):
+    from dualcam.decode.beam import Options
+
+    return Options(beam=args.beam, move_cost=args.move_cost)
+
+
+def _cmd_decode(args: argparse.Namespace) -> int:
+    import json
+
+    from dualcam.decode.session import decode_session
+
+    if _session_arg(args.session) is None:
+        return 2
+    print(f"decoding {args.session} (cameras: {args.cams})")
+    result = decode_session(args.session, _cams(args.cams), _options(args), hold=args.hold)
+    out = args.session / ("moves.json" if args.cams == "both" else f"moves_cam{args.cams.replace(',', '')}.json")
+    out.write_text(json.dumps(result, indent=2))
+    for part in result["parts"]:
+        print(f"  {part['name']}: {part['simplified']}")
+    print(f"wrote {out}")
+    return 0
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    """Decode the scramble part three ways (both cameras, each alone) and compare with the scramble."""
+    import json
+
+    from dualcam.decode.session import decode_session
+
+    if _session_arg(args.session) is None:
+        return 2
+    rows = []
+    hold = args.hold
+    for spec in ("both", "0", "1"):
+        print(f"cameras {spec}:")
+        result = decode_session(args.session, _cams(spec), _options(args), hold=hold)
+        hold = result["hold"]  # found once, with both cameras
+        for part in result["parts"]:
+            rows.append(
+                {
+                    "cams": spec,
+                    **{k: part[k] for k in ("name", "met", "agreement", "edit_distance")},
+                    "moves": len(part["simplified"].split()),
+                }
+            )
+    (args.session / "eval.json").write_text(json.dumps(rows, indent=2))
+    print("\n  cameras  part       met    agreement  moves  edit distance to scramble")
+    for r in rows:
+        ed = "" if r["edit_distance"] is None else str(r["edit_distance"])
+        print(f"  {r['cams']:7s}  {r['name']:9s}  {r['met']!s:5s}  {r['agreement']:9.2f}  {r['moves']:5d}  {ed}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="dualcam")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -226,6 +283,18 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("session", type=Path)
     cv.add_argument("--window", type=float, default=250.0)
     cv.set_defaults(func=_cmd_coverage)
+    for name, func, text in (
+        ("decode", _cmd_decode, "find the moves of a session (scramble part too when it starts solved)"),
+        ("eval", _cmd_eval, "decode with both cameras and each alone; compare the scramble part with the scramble"),
+    ):
+        d = sub.add_parser(name, help=text)
+        d.add_argument("session", type=Path)
+        if name == "decode":
+            d.add_argument("--cams", default="both", help="both, 0, 1 (default both)")
+        d.add_argument("--hold", default=None, help="how the cube was held to scramble, e.g. 'x2 y2' (default: found)")
+        d.add_argument("--beam", type=int, default=1024)
+        d.add_argument("--move-cost", type=float, default=1.8)
+        d.set_defaults(func=func)
     f = sub.add_parser("fetch-models", help="download and checksum cubevision's v7 models")
     f.add_argument("--dir", type=Path, default=m.DEFAULT_DIR)
     f.set_defaults(func=_cmd_fetch_models)

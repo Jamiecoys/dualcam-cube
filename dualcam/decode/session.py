@@ -1,0 +1,193 @@
+"""A recorded session to moves: which hold the scramble was done in, whether the recording holds the scramble too
+(it starts solved) or only the solve, where the scramble ends, and each part decoded.
+
+Faces are named by centre colour throughout (white U, red R, green F, yellow D, orange L, blue B). A scramble done
+holding the cube another way (e.g. yellow on top) turns other colours: the hold is found from the readings.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from dualcam.cube.notation import format_alg, invert, parse_alg, simplify
+from dualcam.cube.state import Cube
+from dualcam.decode.beam import Options
+from dualcam.decode.decoder import DecodeResult, decode, face_tokens
+from dualcam.decode.readings import Prepared, Reading, merge_session, prepare
+from dualcam.vision.read_session import load_readings
+
+SOLVED = Cube.solved().colors().astype(np.uint8)
+# Score bins for finding when the cube shows a state, ms
+BIN_MS = 250.0
+
+
+def holds() -> list[str]:
+    """The 24 ways to hold a cube, as rotations from white top, green front."""
+    return [f"{a} {b}".strip() for a in ["", "x", "x2", "x'", "z", "z'"] for b in ["", "y", "y2", "y'"]]
+
+
+def in_hold(alg: str, hold: str) -> list[str]:
+    """An alg done holding the cube in `hold`, as face turns named by centre colour."""
+    out = []
+    back = format_alg(invert(hold)) if hold else ""
+    for m in parse_alg(alg):
+        target = Cube.solved().apply(f"{hold} {m} {back}")
+        out.append(next(f + a for f in "URFDLB" for a in ("", "2", "'") if Cube.solved().apply(f + a) == target))
+    return out
+
+
+def scrambled(scramble: str, hold: str) -> np.ndarray:
+    return Cube.solved().apply(" ".join(in_hold(scramble, hold))).colors().astype(np.uint8)
+
+
+def _fit_bins(prepared: list[Prepared], state: np.ndarray, misread: float) -> tuple[np.ndarray, np.ndarray]:
+    """Mean of (reading's score for `state` − its best possible) per time bin: near 0 where the cube shows `state`."""
+    keep = float(np.log(1 - misread))
+    t = np.array([p.start for p in prepared])
+    v = np.array([float(p.score(state[None], keep)[0]) - p.bound(keep) for p in prepared])
+    bins = np.floor(t / BIN_MS).astype(int)
+    n = bins.max() + 1 if len(bins) else 0
+    sums = np.bincount(bins, weights=v, minlength=n)
+    counts = np.bincount(bins, minlength=n)
+    with np.errstate(invalid="ignore"):
+        return np.where(counts > 0, sums / np.maximum(counts, 1), np.nan), counts
+
+
+def detect_hold(prepared: list[Prepared], scramble: str, misread: float) -> tuple[str, float]:
+    """The hold whose scrambled state some second of the recording fits best."""
+    best = ("", -np.inf)
+    for h in holds():
+        f, _ = _fit_bins(prepared, scrambled(scramble, h), misread)
+        smooth = np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same")
+        if smooth.max() > best[1]:
+            best = (h, float(smooth.max()))
+    return best
+
+
+@dataclass
+class Window:
+    start: float
+    end: float
+    fit: float  # mean fit over it (0 = perfect)
+
+
+def state_window(prepared: list[Prepared], state: np.ndarray, misread: float, slack: float = 4.0) -> Window | None:
+    """The stretch of time when the cube shows `state`: the best second, widened while the fit stays near it."""
+    f, _ = _fit_bins(prepared, state, misread)
+    if not np.isfinite(f).any():
+        return None
+    smooth = np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same")
+    k = int(np.argmax(smooth))
+    lo = hi = k
+    while lo > 0 and smooth[lo - 1] >= smooth[k] - slack:
+        lo -= 1
+    while hi + 1 < len(smooth) and smooth[hi + 1] >= smooth[k] - slack:
+        hi += 1
+    return Window(lo * BIN_MS, (hi + 1) * BIN_MS, float(smooth[k]))
+
+
+@dataclass
+class Part:
+    name: str  # "scramble" or "solve"
+    start_ms: float
+    end_ms: float
+    moves: list[dict]  # {"token", "t"} as decoded (faces by centre colour, slices when timing says so)
+    simplified: str  # face turns, simplified
+    met: bool
+    agreement: float
+    gaps: list[float] = field(default_factory=list)
+    expected: str | None = None  # the scramble in centre colours, when known
+    edit_distance: int | None = None
+
+
+def edit_distance(a: list[str], b: list[str]) -> int:
+    d = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        p, d[0] = d[0], i
+        for j, y in enumerate(b, 1):
+            p, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, p + (x != y))
+    return d[-1]
+
+
+def _part(name: str, res: DecodeResult, lo: float, hi: float, expected: list[str] | None) -> Part:
+    simple = format_alg(simplify(" ".join(face_tokens(res.moves))))
+    p = Part(
+        name, lo, hi, [{"token": m.token, "t": m.t} for m in res.moves], simple, res.solved, res.agreement, res.gaps
+    )
+    if expected is not None:
+        p.expected = " ".join(expected)
+        p.edit_distance = edit_distance(simple.split(), format_alg(simplify(" ".join(expected))).split())
+    return p
+
+
+def decode_session(
+    session: Path,
+    cams: set[int] | None = None,
+    o: Options | None = None,
+    hold: str | None = None,
+    includes_scramble: bool | None = None,
+    progress=print,
+) -> dict:
+    """Decode a session; returns (and the caller may save) the parts and how they were found."""
+    o = o or Options()
+    meta = json.loads((session / "session.json").read_text())
+    scramble = meta["scramble"]
+    records = load_readings(session)
+    readings = merge_session(records, cams)
+    prepared = [p for p in (prepare(r, o.misread) for r in readings) if p is not None]
+    if hold is None:
+        hold, hold_fit = detect_hold(prepared, scramble, o.misread)
+        progress(f"  hold: {hold or 'white top, green front'} (fit {hold_fit:.1f})")
+    w_state = scrambled(scramble, hold)
+    window = state_window(prepared, w_state, o.misread)
+    if includes_scramble is None:
+        # The recording starts solved (scramble included) when its first seconds fit solved better than scrambled
+        early = [p for p in prepared if p.start < (window.start if window else 3000.0)][:60]
+        keep = float(np.log(1 - o.misread))
+        fit_solved = np.mean([p.score(SOLVED[None], keep)[0] - p.bound(keep) for p in early]) if early else -np.inf
+        fit_w = np.mean([p.score(w_state[None], keep)[0] - p.bound(keep) for p in early]) if early else -np.inf
+        includes_scramble = bool(fit_solved > fit_w + 2.0)
+    result = {
+        "session": str(session),
+        "cams": sorted(cams) if cams else "all",
+        "hold": hold,
+        "includes_scramble": includes_scramble,
+        "scramble": scramble,
+        "options": asdict(o),
+        "parts": [],
+    }
+    end_t = max(r.end for r in readings) if readings else 0.0
+    if includes_scramble:
+        if window is None:
+            raise ValueError("the scrambled state is never seen: cannot tell where the scramble ends")
+        split = (window.start + window.end) / 2
+        result["scrambled_window"] = asdict(window)
+        progress(f"  scrambled from {window.start / 1000:.2f} to {window.end / 1000:.2f} s (fit {window.fit:.1f})")
+        segs = [
+            ("scramble", SOLVED, w_state, 0.0, split, in_hold(scramble, hold)),
+            ("solve", w_state, SOLVED, split, end_t + 1, None),
+        ]
+    else:
+        segs = [("solve", w_state, SOLVED, 0.0, end_t + 1, None)]
+    for name, a, b, lo, hi, expected in segs:
+        part_readings: list[Reading] = [r for r in readings if lo <= r.start < hi]
+        res = decode(a, b, part_readings, o)
+        part = _part(name, res, lo, hi, expected)
+        result["parts"].append(asdict(part))
+        extra = f", edit distance {part.edit_distance} to the scramble" if part.edit_distance is not None else ""
+        progress(
+            f"  {name}: {len(part.simplified.split())} moves, met {part.met}, agreement {part.agreement:.2f}{extra}"
+        )
+        if name == "solve" and part.met:
+            from dualcam.analysis.solve import analyse
+
+            learn = (0.0, split) if includes_scramble else None
+            result["analysis"] = analyse(
+                records if cams is None else [r for r in records if r["cam"] in cams], asdict(part), a, hold, learn
+            )
+            progress(f"  solve as written: {result['analysis']['cuber']}")
+    return result
