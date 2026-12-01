@@ -96,13 +96,14 @@ def read_camera(
     t_ms: np.ndarray,
     detector: OnnxDetector,
     reader: OnnxReader,
-    mirror_frames: int = 150,
+    mirror_frames: int = 0,
     debug: Path | None = None,
     progress: Callable[[str], None] = print,
     on_frames: Callable[[int], None] | None = None,
+    keep: Callable[[int, float], bool] | None = None,
 ) -> list[dict]:
-    """One camera's video → one record per frame. The first `mirror_frames` frames with a cube are also read
-    mirrored."""
+    """One camera's video → one record per frame read. The first `mirror_frames` frames with a cube are also read
+    mirrored. `keep(k, t_ms)`: whether to read frame k (the others are stepped over, not decoded into a picture)."""
     import cv2
 
     cap = cv2.VideoCapture(str(video))
@@ -114,12 +115,21 @@ def read_camera(
     k = 0
     start = time.perf_counter()
     while True:
-        chunk_bgr = []
-        while len(chunk_bgr) < BATCH and k + len(chunk_bgr) < len(t_ms):
+        chunk_bgr, chunk_k = [], []
+        while len(chunk_bgr) < BATCH and k < len(t_ms):
+            if keep is not None and not keep(k, float(t_ms[k])):
+                if not cap.grab():
+                    k = len(t_ms)
+                    break
+                k += 1
+                continue
             ok, image = cap.read()
             if not ok:
+                k = len(t_ms)
                 break
             chunk_bgr.append(image)
+            chunk_k.append(k)
+            k += 1
         if not chunk_bgr:
             break
         rgb = [cv2.cvtColor(b, cv2.COLOR_BGR2RGB) for b in chunk_bgr]
@@ -133,7 +143,7 @@ def read_camera(
         straight, flipped = outs[: len(shown)], outs[len(shown) :]
         j = 0
         for i, (bgr, boxed, crop) in enumerate(zip(chunk_bgr, crops_at, crops, strict=True)):
-            t = float(t_ms[k + i])
+            t = float(t_ms[chunk_k[i]])
             out = flip = None
             if crop is not None:
                 out = straight[j]
@@ -149,7 +159,7 @@ def read_camera(
             )
             rec = {
                 "cam": cam_id,
-                "frame": k + i,
+                "frame": chunk_k[i],
                 "t": round(t, 3),
                 "crop": None if boxed is None else [round(v, 2) for v in boxed.as_list()],
                 "motion": None if motion is None else round(motion, 5),
@@ -166,7 +176,6 @@ def read_camera(
                     h, w = pic.shape[:2]
                     writer = cv2.VideoWriter(str(debug), cv2.VideoWriter_fourcc(*"avc1"), 30, (w, h))
                 writer.write(pic)
-        k += len(chunk_bgr)
         if on_frames is not None:
             on_frames(k)
         if k % (BATCH * 25) == 0:
@@ -184,7 +193,7 @@ def read_session(
     model_dir: Path,
     device: str = "auto",
     debug: bool = True,
-    mirror_frames: int = 150,
+    mirror_frames: int = 0,
     window_ms: float = 250.0,
     progress: Callable[[str], None] = print,
     parallel: bool = True,
@@ -204,6 +213,13 @@ def read_session(
     done = {c["id"]: 0 for c in cams}
     lock = threading.Lock()
     bar.update(0.0, "loading the models", force=True)
+    timer = meta.get("timer") or {}
+    keep = None
+    if "start" in timer:
+        # Timed in the app: the solve (from a little before the timer starts) at full rate; before it, a frame in
+        # four (enough to find the hold and each camera's angle)
+        from_ms = float(timer["start"]) - 1500.0
+        keep = lambda k, t: t >= from_ms or k % 4 == 0  # noqa: E731
     workers = len(cams) if parallel else 1
     threads = max(1, (os.cpu_count() or 4) // workers)
     used: list[tuple[OnnxDetector, OnnxReader]] = []
@@ -230,6 +246,7 @@ def read_session(
             session / f"debug_cam{cid}.mp4" if debug else None,
             progress,
             on_frames,
+            keep,
         )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

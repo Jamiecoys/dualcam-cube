@@ -81,3 +81,28 @@ def test_coverage_counts_windows_and_union():
 def test_coverage_without_cube():
     r = coverage([rec(0, 0.0, [], crop=False)])
     assert r["windows"] == 0 and "no cube" in format_coverage(r)
+
+
+SESSION = Path("data/sessions/20261201-161604")
+
+
+@real
+@pytest.mark.skipif(not (SESSION / "cam0.mp4").exists(), reason="no recorded session here")
+def test_reading_only_some_frames_keeps_their_numbers_and_times():
+    from dualcam.capture.recorder import load_timestamps
+    from dualcam.vision.infer import OnnxDetector, OnnxReader
+    from dualcam.vision.read_session import read_camera
+
+    ts = load_timestamps(SESSION)[0][:200]
+    recs = read_camera(
+        SESSION / "cam0.mp4",
+        0,
+        ts,
+        OnnxDetector(m.DEFAULT_DIR, "cpu"),
+        OnnxReader(m.DEFAULT_DIR, "cpu"),
+        progress=lambda s: None,
+        keep=lambda k, t: k >= 150 or k % 4 == 0,
+    )
+    frames = [r["frame"] for r in recs]
+    assert frames == list(range(0, 150, 4)) + list(range(150, 200))
+    assert all(abs(r["t"] - ts[r["frame"]]) < 1e-3 for r in recs)

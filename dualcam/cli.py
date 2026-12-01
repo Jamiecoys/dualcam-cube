@@ -357,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     rd.add_argument("--models", type=Path, default=m.DEFAULT_DIR)
     rd.add_argument("--device", choices=["auto", "cpu", "coreml"], default="auto")
     rd.add_argument("--no-debug", action="store_true", help="skip the annotated videos")
-    rd.add_argument("--mirror-frames", type=int, default=150, help="frames with a cube also read mirrored")
+    rd.add_argument("--mirror-frames", type=int, default=0, help="frames with a cube also read mirrored (0: none)")
     rd.add_argument("--window", type=float, default=250.0, help="coverage window, ms")
     rd.set_defaults(func=_cmd_read)
     cv = sub.add_parser("coverage", help="coverage report from a session's readings")
