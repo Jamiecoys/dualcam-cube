@@ -188,7 +188,30 @@ Coverage (250 ms windows, % of windows where the face was read):
   `161226` (solve only) does not decode: its start state is not known (the cube may not have been in the scramble's
   state when it started).
 
-**Not met yet: "on at least 5 real solves, both cameras clearly beat either alone"**
+**Evaluation on 6 scramble + solve recordings (2026-12-01)**
+
+Scramble part (known moves; edit distance after simplifying, "exact" = 0):
+
+| Session | Both cameras | Mac only | iPhone only |
+|---|---|---|---|
+| 161604 | exact | exact | not followed |
+| 173029 | exact | exact | 16 off |
+| 173150 | 46 off | 18 off | 37 off |
+| 173422 | exact | 57 off | 37 off |
+| 172915 | scramble not done as written (no hold fits, −8.6) | | |
+| 173306 | scramble not done as written (40 of 54 stickers differ) | | |
+
+- **Both cameras: 3 of 4 valid scrambles exact; Mac alone 2 of 4; iPhone alone 0.** In 173422 the iPhone (out of
+  focus) still turned a 57-off Mac decode into an exact one.
+- 2 of 6 scrambles were not done as written: the live scramble check (timer app) now catches this before solving.
+- Solve part (no ground truth; "followed" = a consistent path to solved): both 4 of 6, Mac alone 5 of 6. In 173422 the
+  blurry iPhone stopped the two together from following the solve that the Mac alone followed (86 % agree): when the
+  two together fail, the decoder now tries each camera alone and keeps the best.
+- Verdict on the milestone's test: two cameras beat either alone on the scramble ground truth (3/4 vs 2/4 vs 0/4),
+  on few sessions; more typed ground truth for solve parts would settle the rest.
+
+**Not met yet: "on at least 5 real solves, both cameras clearly beat either alone"** (see the evaluation above:
+4 usable ground-truth scrambles so far)
 - One ground-truth case so far, and on it the Mac camera alone is already exact: no evidence yet either way.
 - Needed: more recordings of *scramble + solve* (start solved), ideally with typed solutions, and harder cases.
 - Decoder output has cancelling pairs (R R') before simplification: misreads "explained" by a turn and its undo.

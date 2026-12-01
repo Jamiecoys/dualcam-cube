@@ -253,6 +253,16 @@ def decode_session(
             res = a_solve
         else:
             res = decode(a, b, part_readings, o, on_progress)
+        # A camera reading badly (out of focus, cube cut off) can stop the two together from following the solve:
+        # then each camera alone too, keeping the one that follows it best
+        used_cams = sorted({r.cam for r in part_readings})
+        if name == "solve" and not res.solved and len(used_cams) > 1:
+            for c in used_cams:
+                alone = decode(a, b, [r for r in part_readings if r.cam == c], o)
+                progress(f"  solve with camera {c} alone: followed {alone.solved}, agreement {alone.agreement:.2f}")
+                if (alone.solved, alone.agreement) > (res.solved, res.agreement):
+                    res = alone
+                    result["solve_cameras"] = [c]
         done_before += size
         part = _part(name, res, lo, hi, expected)
         found[i] = asdict(part)
