@@ -122,3 +122,16 @@ def test_slices_are_found_as_their_face_turns():
     assert got.solved
     want = ["R", "U", "R'", "L", "U2", "R", "L'", "F"]
     assert _axis_groups(face_tokens(got.moves)) == _axis_groups(want)
+
+
+def test_forward_states_find_where_a_mistaken_scramble_led():
+    from dualcam.decode.decoder import forward_states
+
+    rng = np.random.default_rng(9)
+    written = random_alg(rng, 10)
+    done = list(written)
+    done[4] = done[4][0] + ("'" if done[4][1:] == "" else "")  # one turn the wrong way
+    readings, _ = simulate(done, {0: [0, 2, 1], 1: [3, 5, 4]}, rng)
+    best = forward_states(SOLVED, readings, Options(beam=256, slices=False), k=3)
+    actual = Cube.solved().apply(" ".join(done)).colors()
+    assert any(np.array_equal(s, actual) for s in best)

@@ -256,3 +256,16 @@ def face_tokens(moves: list[TimedMove]) -> list[str]:
     for m in moves:
         out += [MOVES[x] for x in tokens()[by_name[m.token]]]
     return out
+
+
+def forward_states(
+    start: np.ndarray, readings: list[Reading], o: Options | None = None, k: int = 3
+) -> list[np.ndarray]:
+    """The best `k` states the cube may be in after the readings, following them forwards from `start` with no end
+    fixed: where a scramble actually led, when it was not done exactly as written."""
+    o = o or Options()
+    plan = _plan(readings, o)
+    if plan is None:
+        return [start]
+    fwd = run_pass(start, plan.prepared, plan.fits, plan.weights, o, backwards=False)
+    return [fwd[-1].states[i] for i in range(min(k, len(fwd[-1].states)))]

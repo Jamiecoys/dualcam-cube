@@ -16,13 +16,16 @@ import numpy as np
 from dualcam.cube.notation import format_alg, invert, parse_alg, simplify
 from dualcam.cube.state import Cube
 from dualcam.decode.beam import Options
-from dualcam.decode.decoder import DecodeResult, decode, face_tokens
+from dualcam.decode.decoder import DecodeResult, decode, face_tokens, forward_states
 from dualcam.decode.readings import Prepared, Reading, merge_session, prepare
 from dualcam.vision.read_session import load_readings
 
 SOLVED = Cube.solved().colors().astype(np.uint8)
 # Score bins for finding when the cube shows a state, ms
 BIN_MS = 250.0
+# A hold whose scrambled state fits no better than this was not what the cube showed: the scramble was not done as
+# written (a turn missed or turned the other way). The fit of a state shown is about −3; of one not shown, −9
+SCRAMBLE_FIT = -6.0
 
 
 def holds() -> list[str]:
@@ -141,6 +144,12 @@ def decode_session(
     prepared = [p for p in (prepare(r, o.misread) for r in readings) if p is not None]
     if hold is None:
         hold, hold_fit = detect_hold(prepared, scramble, o.misread)
+    else:
+        f, _ = _fit_bins(prepared, scrambled(scramble, hold), o.misread)
+        hold_fit = (
+            float(np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same").max()) if len(f) else None
+        )
+    if hold_fit is not None:
         progress(f"  hold: {hold or 'white top, green front'} (fit {hold_fit:.1f})")
     w_state = scrambled(scramble, hold)
     window = state_window(prepared, w_state, o.misread)
@@ -192,13 +201,33 @@ def decode_session(
     sizes = [sum(1 for r in readings if lo <= r.start < hi) for _, _, _, lo, hi, _ in segs]
     total = sum(sizes) or 1
     done_before = 0
+    # A scramble not done as written: follow it forwards from solved to see where it really led, and solve from there
+    if includes_scramble and hold_fit is not None and hold_fit < SCRAMBLE_FIT and len(segs) == 2:
+        progress(f"  the scrambled state is never clearly seen (fit {hold_fit:.1f}): following the scramble as done")
+        lo, hi = segs[0][3], segs[0][4]
+        candidates = forward_states(SOLVED, [r for r in readings if lo <= r.start < hi], o, k=3)
+        result["scramble_as_written"] = False
+        best = None
+        for cand in candidates:
+            sl = [r for r in readings if segs[1][3] <= r.start < segs[1][4]]
+            res = decode(cand, SOLVED, sl, o)
+            if best is None or (res.solved, res.agreement) > (best[1].solved, best[1].agreement):
+                best = (cand, res)
+        w_state = best[0]
+        diff = int((w_state != scrambled(scramble, hold)).sum())
+        result["scramble_differences"] = diff
+        progress(f"  scrambled state as done differs from the written one in {diff} stickers")
+        segs = [(segs[0][0], SOLVED, w_state, segs[0][3], segs[0][4], None), (segs[1][0], w_state, *segs[1][2:])]
+        a_solve = best[1]
+    else:
+        a_solve = None
     for (name, a, b, lo, hi, expected), size in zip(segs, sizes, strict=True):
         part_readings: list[Reading] = [r for r in readings if lo <= r.start < hi]
 
         def on_progress(f: float, before=done_before, size=size, name=name) -> None:
             bar.update((before + f * size) / total, f"{name}: {f:.0%}")
 
-        res = decode(a, b, part_readings, o, on_progress)
+        res = a_solve if (name == "solve" and a_solve is not None) else decode(a, b, part_readings, o, on_progress)
         done_before += size
         part = _part(name, res, lo, hi, expected)
         result["parts"].append(asdict(part))
