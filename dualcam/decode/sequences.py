@@ -126,4 +126,4 @@ def hashes(states: np.ndarray) -> np.ndarray:
     """Zobrist hash of each state (rows of 54 colours)."""
     z = zobrist_table()
     with np.errstate(over="ignore"):
-        return z[np.arange(54), states.astype(np.int64)].sum(axis=-1, dtype=np.uint64)
+        return z[np.arange(54), states].sum(axis=-1, dtype=np.uint64)

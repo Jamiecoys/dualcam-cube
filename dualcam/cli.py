@@ -343,7 +343,10 @@ def _cmd_app(args: argparse.Namespace) -> int:
     jobs = Jobs()
     # Processing left running by an earlier run of the app (it restarted): stopped, then everything not processed
     # queued again, so nothing is lost or processed twice
-    subprocess.run(["pkill", "-f", r"-m dualcam (read .*--no-debug|decode .*--solve-only)"], capture_output=True)
+    subprocess.run(
+        ["pkill", "-f", r"-m dualcam(\.ui\.worker| (read .*--no-debug|decode .*--solve-only))"],
+        capture_output=True,
+    )
     resumed = jobs.resume(args.root)
     if resumed:
         print(f"processing again: {', '.join(resumed)}")
@@ -357,6 +360,7 @@ def _cmd_app(args: argparse.Namespace) -> int:
             timeout_graceful_shutdown=2,
         )
     finally:
+        jobs.close()
         rig.close()
     return 0
 

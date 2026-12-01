@@ -13,6 +13,7 @@ from dualcam.vision.geometry import letterbox, tensor, unletterbox
 from dualcam.vision.readings import ReaderOutput
 
 BATCH = 8
+READER_BATCH = 16
 
 
 class Session:
@@ -42,14 +43,16 @@ class Session:
             return self.session.run(names, feed)
 
 
-def _batched(session, input_name: str, tensors: list[np.ndarray], pad: float) -> list[list[np.ndarray]]:
+def _batched(
+    session, input_name: str, tensors: list[np.ndarray], pad: float, batch: int = BATCH
+) -> list[list[np.ndarray]]:
     """Run `tensors` (each 3×S×S) in padded batches; per output, one array per tensor."""
     if len(tensors) == 1:
         return [[o[0]] for o in session.run(None, {input_name: tensors[0][None]})]
     outs: list[list[np.ndarray]] | None = None
-    for i in range(0, len(tensors), BATCH):
-        chunk = tensors[i : i + BATCH]
-        x = np.full((BATCH, *chunk[0].shape), pad, np.float32)
+    for i in range(0, len(tensors), batch):
+        chunk = tensors[i : i + batch]
+        x = np.full((batch, *chunk[0].shape), pad, np.float32)
         x[: len(chunk)] = np.stack(chunk)
         res = session.run(None, {input_name: x})
         if outs is None:
@@ -93,7 +96,7 @@ class OnnxReader:
     def run(self, tensors: list[np.ndarray]) -> list[ReaderOutput]:
         if not tensors:
             return []
-        outs = dict(zip(self._names, _batched(self.session, self.meta.input, tensors, 0.0), strict=True))
+        outs = dict(zip(self._names, _batched(self.session, self.meta.input, tensors, 0.0, READER_BATCH), strict=True))
         return [
             ReaderOutput(
                 present=outs["present"][i].astype(np.float32),

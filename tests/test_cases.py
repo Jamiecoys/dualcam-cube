@@ -100,3 +100,8 @@ def test_57_oll_algs_are_57_distinct_cases_touching_only_the_last_layer():
             if any(np.all((states[a][p])[27:36] == states[a][p][31]) for p in _held_perms(OLL_ALGS[b], "D"))
         ]
         assert orients == [a], (a, orients)
+
+
+def test_pll_skip_with_auf():
+    for auf in ("", "U", "U2", "U'"):
+        assert name_pll(case_state(auf, "x2") if auf else Cube.solved().colors(), "D") == "skip"

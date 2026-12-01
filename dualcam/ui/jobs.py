@@ -4,6 +4,7 @@ queue, or its processing stopped."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ class Jobs:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._run = run or self._subprocess
+        self._worker: subprocess.Popen | None = None
         self._current: subprocess.Popen | None = None  # the step running now
         self._current_id: str | None = None
         self._skip: set[str] = set()
@@ -85,21 +87,54 @@ class Jobs:
         with self._lock:
             return dict(self._state)
 
+    def _ensure_worker(self) -> subprocess.Popen:
+        if self._worker is None or self._worker.poll() is not None:
+            self._worker = subprocess.Popen(
+                ["nice", "-n", "10", sys.executable, "-m", "dualcam.ui.worker"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        return self._worker
+
+    def close(self) -> None:
+        with self._lock:
+            proc = self._worker
+            self._worker = None
+        if proc is not None and proc.poll() is None:
+            if proc.stdin:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
     def _subprocess(self, step: str, session: Path) -> bool:
         if step == "read" and (session / "readings.jsonl").exists():
             return True  # already read (e.g. by `dualcam read`): only decode
-        cmd = ["nice", "-n", "10", sys.executable, "-m", "dualcam", step, str(session)]
-        if step == "read":
-            cmd.append("--no-debug")
-        if step == "decode":
-            cmd.append("--solve-only")  # the scramble part only measures accuracy: not needed for the replay
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = self._ensure_worker()
         with self._lock:
             self._current, self._current_id = proc, session.name
-        code = proc.wait()
-        with self._lock:
-            self._current = self._current_id = None
-        return code == 0
+        ok = False
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(json.dumps({"step": step, "session": str(session)}) + "\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if line:
+                ok = bool(json.loads(line).get("ok"))
+            else:
+                self._worker = None
+        except (OSError, ValueError):
+            self._worker = None
+        finally:
+            with self._lock:
+                self._current = self._current_id = None
+        return ok
 
     def _loop(self) -> None:
         while True:

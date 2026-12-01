@@ -103,22 +103,82 @@ class BoxTracker:
 class CubeFollower:
     """The reader's square in each frame of a video, the detector looking at every frame."""
 
-    def __init__(self, detector: Detector):
+    def __init__(self, detector: Detector, track_hint: bool = False, detect_every: int = 1):
         self.detector = detector
+        self.track_hint = track_hint
+        self.detect_every = max(1, detect_every)
         self.boxes = BoxTracker()
 
     def _square(self, boxed: BoxF | None) -> BoxF | None:
         return None if boxed is None else reader_crop(boxed, self.detector.crop_margin)
 
-    def crop_batch(self, frames: list[FrameRef]) -> list[BoxF | None]:
-        """Every frame looked at in one run, then the small cubes again, closer, in a second run. Where the cube was
-        lost, the closer look goes where the box followed so far is (one look each, in order)."""
-        found = self.detector.look([Look(f, None) for f in frames]) if frames else []
+    def _detect_frames(self, frames: list[FrameRef]) -> list[Detection | None]:
+        hint0 = self.boxes.current() if self.track_hint else None
+        if hint0 is not None and is_small(frames[0], hint0):
+            region = zoom_region(hint0)
+            zoomed = self.detector.look([Look(f, region) for f in frames])
+            missed = [i for i, d in enumerate(zoomed) if d is None]
+            if missed:
+                fallback = self.detector.look([Look(frames[i], None) for i in missed])
+                for i, d in zip(missed, fallback, strict=True):
+                    zoomed[i] = d
+            return zoomed
+        found = self.detector.look([Look(f, None) for f in frames])
         ahead = [
             Look(f, zoom_region(d.boxed)) for f, d in zip(frames, found, strict=True) if d and is_small(f, d.boxed)
         ]
         closer = iter(self.detector.look(ahead) if ahead else [])
-        out: list[BoxF | None] = []
+        out: list[Detection | None] = []
+        for frame, first in zip(frames, found, strict=True):
+            if first is not None and is_small(frame, first.boxed):
+                out.append(next(closer) or first)
+            elif first is not None:
+                out.append(first)
+            else:
+                hint = self.boxes.current()
+                if hint is not None and is_small(frame, hint):
+                    out.append(self.detector.look([Look(frame, zoom_region(hint))])[0])
+                else:
+                    out.append(None)
+        return out
+
+    def crop_batch(self, frames: list[FrameRef]) -> list[BoxF | None]:
+        """Every frame looked at in one run, then the small cubes again, closer, in a second run. Where the cube was
+        lost, the closer look goes where the box followed so far is (one look each, in order)."""
+        if not frames:
+            return []
+        if self.detect_every > 1 and len(frames) > 1:
+            keys = list(range(0, len(frames), self.detect_every))
+            dets = self._detect_frames([frames[i] for i in keys])
+            key_boxes = [self.boxes.update(None if d is None else d.boxed) for d in dets]
+            out: list[BoxF | None] = [None] * len(frames)
+            for idx, (ki, kb) in enumerate(zip(keys, key_boxes, strict=True)):
+                out[ki] = self._square(kb)
+                nxt_i = keys[idx + 1] if idx + 1 < len(keys) else len(frames)
+                nxt_b = key_boxes[idx + 1] if idx + 1 < len(keys) else kb
+                span = nxt_i - ki
+                for j in range(ki + 1, nxt_i):
+                    if kb is not None and nxt_b is not None and idx + 1 < len(keys):
+                        t = (j - ki) / span
+                        interp = BoxF(
+                            kb.x + (nxt_b.x - kb.x) * t,
+                            kb.y + (nxt_b.y - kb.y) * t,
+                            kb.w + (nxt_b.w - kb.w) * t,
+                            kb.h + (nxt_b.h - kb.h) * t,
+                        )
+                        out[j] = self._square(interp)
+                    else:
+                        out[j] = self._square(kb)
+            return out
+        if self.track_hint and self.boxes.current() is not None and is_small(frames[0], self.boxes.current()):
+            dets = self._detect_frames(frames)
+            return [self._square(self.boxes.update(None if d is None else d.boxed)) for d in dets]
+        found = self.detector.look([Look(f, None) for f in frames])
+        ahead = [
+            Look(f, zoom_region(d.boxed)) for f, d in zip(frames, found, strict=True) if d and is_small(f, d.boxed)
+        ]
+        closer = iter(self.detector.look(ahead) if ahead else [])
+        out = []
         for frame, first in zip(frames, found, strict=True):
             if first is not None and is_small(frame, first.boxed):
                 detection = next(closer) or first

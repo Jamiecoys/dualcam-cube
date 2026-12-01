@@ -240,3 +240,25 @@ Scramble part (known moves; edit distance after simplifying, "exact" = 0):
   recording with three sharp shakes of the cube visible to both cameras). If that delay drifts within a solve,
   switch capture to AVFoundation directly for per-frame capture times (OpenCV gives none: `POS_MSEC` is −1).
 - **Milestone 6 (live mode) is deferred**, kept as a later idea, not dropped.
+
+## Open threads (2026-12-01, end of session)
+
+Changes made by Gemini (reviewed, committed with this note):
+- **C beam search** (`dualcam/decode/_beam.c`, compiled `_beam.so`, used by `beam.py` when present): checked on real
+  readings (161604 scramble part): identical moves, times and agreement to the numpy version, ~15× faster (3.2 s vs
+  47 s). The `.so` is gitignored: rebuild with `cc -O3 -shared -fPIC -o dualcam/decode/_beam.so dualcam/decode/_beam.c`
+  (exact original build command not recorded).
+- **Persistent processing worker** (`dualcam/ui/worker.py`, `jobs.py`): models stay loaded between solves. Fixed:
+  stray prints now go to stderr so they can't break the JSON replies (test `tests/test_worker.py`).
+- **PLL skip with an AUF** named "skip" (with test). Scramble mismatch flagged on timer-only recordings.
+- **Still to validate:**
+  1. Reader shortcuts in `read_session.py` / `follow.py` (detector every 4th frame with box interpolation, reader
+     skipped on still frames, sequential reading with one shared model): re-read of 161604 into the scratchpad was
+     running; compare its scramble part (should stay exact) and speed with the old numbers.
+  2. Relaxed still gate in `decoder.py::_plan` (a camera's "nothing moved" ignored if the other camera has any reading
+     in between not marked still, which is almost always): decode the 4 ground-truth scramble parts (161604, 173029,
+     173150, 173422; holds x2 y2, y', '', '') with and without it.
+
+Other open items: calibrate the iPhone (button); notation sometimes uses B where U was turned (hold tracking off by a
+rotation on some older recordings); app restart doesn't always stop leftover processing (pkill pattern; now also
+matches the worker).

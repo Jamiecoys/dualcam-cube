@@ -29,6 +29,7 @@ from dualcam.vision.readings import (
     STILL_TURNING,
     FaceReading,
     MotionMeter,
+    ReaderOutput,
     readings_from_output,
 )
 
@@ -90,6 +91,27 @@ def _draw(
     return out
 
 
+def _flush_reads(
+    reader: OnnxReader,
+    pending: list[tuple[int, np.ndarray, bool]],
+    outs: list[ReaderOutput | None],
+    flips: list[ReaderOutput | None],
+) -> ReaderOutput:
+    """Run `reader.read` on queued non-skipped crops (plus any mirrored copies) and store results."""
+    straight_crops = [c for _, c, _ in pending]
+    flip_indices = [idx for idx, _, need_flip in pending if need_flip]
+    flip_crops = [np.ascontiguousarray(c[:, ::-1]) for _, c, need_flip in pending if need_flip]
+    read_outs = reader.read(straight_crops + flip_crops)
+    straight = read_outs[: len(pending)]
+    flipped = read_outs[len(pending) :]
+    for (idx, _, _), o in zip(pending, straight, strict=True):
+        outs[idx] = o
+    for idx, f in zip(flip_indices, flipped, strict=True):
+        flips[idx] = f
+    pending.clear()
+    return straight[-1]
+
+
 def read_camera(
     video: Path,
     cam_id: int,
@@ -107,16 +129,20 @@ def read_camera(
     import cv2
 
     cap = cv2.VideoCapture(str(video))
-    follower = CubeFollower(detector)
+    follower = CubeFollower(detector, track_hint=True, detect_every=4)
+    chunk_limit = BATCH * follower.detect_every
     meter = MotionMeter()
     writer = None
     records: list[dict] = []
     flips_left = mirror_frames
+    last_out: ReaderOutput | None = None
+    skips = 0
     k = 0
     start = time.perf_counter()
     while True:
-        chunk_bgr, chunk_k = [], []
-        while len(chunk_bgr) < BATCH and k < len(t_ms):
+        chunk_rgb, chunk_k = [], []
+        chunk_bgr = [] if debug is not None else None
+        while len(chunk_rgb) < chunk_limit and k < len(t_ms):
             if keep is not None and not keep(k, float(t_ms[k])):
                 if not cap.grab():
                     k = len(t_ms)
@@ -127,29 +153,49 @@ def read_camera(
             if not ok:
                 k = len(t_ms)
                 break
-            chunk_bgr.append(image)
+            chunk_rgb.append(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+            if chunk_bgr is not None:
+                chunk_bgr.append(image)
             chunk_k.append(k)
             k += 1
-        if not chunk_bgr:
+        if not chunk_rgb:
             break
-        rgb = [cv2.cvtColor(b, cv2.COLOR_BGR2RGB) for b in chunk_bgr]
-        refs = [FrameRef(im.shape[1], im.shape[0], im) for im in rgb]
+        refs = [FrameRef(im.shape[1], im.shape[0], im) for im in chunk_rgb]
         crops_at = follower.crop_batch(refs)
-        crops = [None if c is None else square_crop(im, c, reader.size) for im, c in zip(rgb, crops_at, strict=True)]
-        shown = [c for c in crops if c is not None]
-        flip_n = min(flips_left, len(shown))
-        flips_left -= flip_n
-        outs = reader.read(shown + [np.ascontiguousarray(c[:, ::-1]) for c in shown[:flip_n]])
-        straight, flipped = outs[: len(shown)], outs[len(shown) :]
-        j = 0
-        for i, (bgr, boxed, crop) in enumerate(zip(chunk_bgr, crops_at, crops, strict=True)):
+        crops = [
+            None if c is None else square_crop(im, c, reader.size) for im, c in zip(chunk_rgb, crops_at, strict=True)
+        ]
+        motions = [meter.measure(crop, float(t_ms[chunk_k[i]])) for i, crop in enumerate(crops)]
+        outs: list[ReaderOutput | None] = [None] * len(crops)
+        flips: list[ReaderOutput | None] = [None] * len(crops)
+        pending: list[tuple[int, np.ndarray, bool]] = []
+        reuse: list[tuple[int, int | None]] = []  # (i, source index in chunk, or None for prev chunk's last_out)
+        prev_idx: int | None = None
+        has_prev = last_out is not None and last_out.turning <= STILL_TURNING
+        for i, (crop, motion) in enumerate(zip(crops, motions, strict=True)):
+            if crop is None:
+                prev_idx = None
+                has_prev = False
+                skips = 0
+                continue
+            if flips_left == 0 and motion is not None and motion <= 0.008 and has_prev and skips < 3:
+                reuse.append((i, prev_idx))
+                skips += 1
+                continue
+            need_flip = flips_left > 0
+            if need_flip:
+                flips_left -= 1
+            pending.append((i, crop, need_flip))
+            prev_idx = i
+            has_prev = True
+            skips = 0
+        if pending:
+            _flush_reads(reader, pending, outs, flips)
+        for i, src in reuse:
+            outs[i] = last_out if src is None else outs[src]
+        last_out = outs[-1] if outs else last_out
+        for i, (boxed, motion, out, flip) in enumerate(zip(crops_at, motions, outs, flips, strict=True)):
             t = float(t_ms[chunk_k[i]])
-            out = flip = None
-            if crop is not None:
-                out = straight[j]
-                flip = flipped[j] if j < len(flipped) else None
-                j += 1
-            motion = meter.measure(crop, t)
             still = None if motion is None else bool(motion <= MOTION and (out is None or out.turning <= STILL_TURNING))
             # cubevision's reader thresholds take `still` as the motion alone (read.rs: motion <= MOTION)
             faces = (
@@ -170,8 +216,8 @@ def read_camera(
             if flip is not None:
                 rec["flipped"] = flip.to_json()
             records.append(rec)
-            if debug is not None:
-                pic = _draw(bgr, boxed, faces, t, motion, None if out is None else out.turning)
+            if chunk_bgr is not None:
+                pic = _draw(chunk_bgr[i], boxed, faces, t, motion, None if out is None else out.turning)
                 if writer is None:
                     h, w = pic.shape[:2]
                     writer = cv2.VideoWriter(str(debug), cv2.VideoWriter_fourcc(*"avc1"), 30, (w, h))
@@ -196,9 +242,10 @@ def read_session(
     mirror_frames: int = 0,
     window_ms: float = 250.0,
     progress: Callable[[str], None] = print,
-    parallel: bool = True,
+    parallel: bool = False,
+    models: list[tuple[OnnxDetector, OnnxReader]] | None = None,
 ) -> dict:
-    """Both cameras' videos through the models, at the same time (each its own models, the CPU cores shared)."""
+    """Both cameras' videos through the models (sequentially reusing one model pair by default, or in parallel)."""
     import os
     import threading
     from concurrent.futures import ThreadPoolExecutor
@@ -212,7 +259,8 @@ def read_session(
     total = sum(len(stamps.get(c["id"], [])) for c in cams) or 1
     done = {c["id"]: 0 for c in cams}
     lock = threading.Lock()
-    bar.update(0.0, "loading the models", force=True)
+    if models is None:
+        bar.update(0.0, "loading the models", force=True)
     timer = meta.get("timer") or {}
     keep = None
     if "start" in timer:
@@ -221,15 +269,34 @@ def read_session(
         # (enough to see the scrambled cube and find the hold)
         from_ms = float(timer["start"]) - 1500.0
         keep = lambda k, t: k % 2 == 0 if t >= from_ms else k % 4 == 0  # noqa: E731
-    workers = len(cams) if parallel else 1
-    threads = max(1, (os.cpu_count() or 4) // workers)
-    used: list[tuple[OnnxDetector, OnnxReader]] = []
+    if parallel:
+        workers = len(cams)
+        threads = max(1, (os.cpu_count() or 4) // workers)
+        used: list[tuple[OnnxDetector, OnnxReader]] = list(models) if models is not None else []
+        shared: tuple[OnnxDetector, OnnxReader] | None = None
+    else:
+        threads = max(1, os.cpu_count() or 4)
+        shared = (
+            models[0]
+            if models
+            else (
+                OnnxDetector(model_dir, "cpu" if device == "auto" else device, threads),
+                OnnxReader(model_dir, device, threads),
+            )
+        )
+        used = [shared]
 
-    def one(cam: dict) -> list[dict]:
+    def one(idx_cam: tuple[int, dict]) -> list[dict]:
+        i, cam = idx_cam
         cid = cam["id"]
-        detector = OnnxDetector(model_dir, "cpu" if device == "auto" else device, threads)
-        reader = OnnxReader(model_dir, device, threads)
-        used.append((detector, reader))
+        if shared is not None:
+            detector, reader = shared
+        elif models is not None and i < len(models):
+            detector, reader = models[i]
+        else:
+            detector = OnnxDetector(model_dir, "cpu" if device == "auto" else device, threads)
+            reader = OnnxReader(model_dir, device, threads)
+            used.append((detector, reader))
         progress(f"  reading cam{cid} ({cam['name']})")
 
         def on_frames(k: int) -> None:
@@ -250,8 +317,11 @@ def read_session(
             keep,
         )
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        records = [r for part in pool.map(one, cams) for r in part]
+    if parallel:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            records = [r for part in pool.map(one, enumerate(cams)) for r in part]
+    else:
+        records = [r for idx_cam in enumerate(cams) for r in one(idx_cam)]
     records.sort(key=lambda r: (r["t"], r["cam"]))
     with (session / "readings.jsonl").open("w") as f:
         for r in records:

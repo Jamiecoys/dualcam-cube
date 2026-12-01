@@ -143,7 +143,8 @@ def decode_session(
     records = load_readings(session)
     readings = merge_session(records, cams)
     prepared = [p for p in (prepare(r, o.misread) for r in readings) if p is not None]
-    if hold is None:
+    hold_auto = hold is None
+    if hold_auto:
         hold, hold_fit = detect_hold(prepared, scramble, o.misread)
     else:
         f, _ = _fit_bins(prepared, scrambled(scramble, hold), o.misread)
@@ -161,10 +162,19 @@ def decode_session(
         fit_solved = np.mean([p.score(SOLVED[None], keep)[0] - p.bound(keep) for p in early]) if early else -np.inf
         fit_w = np.mean([p.score(w_state[None], keep)[0] - p.bound(keep) for p in early]) if early else -np.inf
         includes_scramble = bool(fit_solved > fit_w + 2.0)
+    scramble_mismatch = bool(not includes_scramble and hold_fit is not None and hold_fit < SCRAMBLE_FIT)
+    if scramble_mismatch and hold_auto:
+        progress(
+            f"  warning: scrambled cube did not match the written scramble (fit {hold_fit:.1f}); assuming default hold"
+        )
+        hold = ""
+        w_state = scrambled(scramble, hold)
     result = {
         "session": str(session),
         "cams": sorted(cams) if cams else "all",
         "hold": hold,
+        "hold_fit": None if hold_fit is None else round(hold_fit, 2),
+        "scramble_mismatch": scramble_mismatch,
         "includes_scramble": includes_scramble,
         "scramble": scramble,
         "options": asdict(o),

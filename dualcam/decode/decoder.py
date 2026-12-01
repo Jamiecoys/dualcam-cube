@@ -71,14 +71,17 @@ def _plan(readings: list[Reading], o: Options) -> _Plan | None:
         if k > 0 and kept[k - 1].cam != r.cam:
             fit = max(fit, 1)
         fits.append(min(fit, 10**9))
-    # A camera that saw nothing move between two of its readings: no turn across anything between them
+    # A camera that saw nothing move between two of its readings: no turn across anything between them,
+    # unless another camera saw movement in between (a turn on the side the first camera cannot see)
     if o.still:
         prev_k: dict[int, int] = {}
         for k, r in enumerate(kept):
             p = prev_k.get(r.cam)
             if p is not None and r.moved is False:
-                for j in range(p + 1, k + 1):
-                    fits[j] = 0
+                other_moved = any(kept[j].cam != r.cam and kept[j].moved is not False for j in range(p + 1, k))
+                if not other_moved:
+                    for j in range(p + 1, k + 1):
+                        fits[j] = 0
             prev_k[r.cam] = k
     return _Plan(kept, prepared, fits, weights)
 

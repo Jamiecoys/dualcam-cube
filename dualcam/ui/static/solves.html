@@ -193,7 +193,8 @@ async function show(id) {
     </div>
     <div class="note">Scramble ${esc(data.meta.scramble)} · held ${esc(d.hold || "white top, green front")} to scramble ·
       ${d.parts.map(p => `${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of the stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join(" · ")}
-      ${d.scramble_as_written === false ? ` · <span class="warn">the scramble was not done exactly as written (${d.scramble_differences} stickers differ): the solve starts from the cube as it was</span>` : ""}</div>`;
+      ${d.scramble_as_written === false ? ` · <span class="warn">the scramble was not done exactly as written (${d.scramble_differences} stickers differ): the solve starts from the cube as it was</span>` : ""}
+      ${d.scramble_mismatch ? ` · <span class="warn">the cube before the timer started did not match the written scramble (a turn may have been missed or reversed)</span>` : ""}</div>`;
   if (!a) return processButton(id);
   const stages = a.cfop.stages;
   const details = a.stage_details || [];
@@ -207,7 +208,7 @@ async function show(id) {
 }
 
 function notReady(id, d) {
-  return `<div class="card empty">${d ? "This solve could not be followed from start to end." :
+  return `<div class="card empty">${d ? (d.scramble_mismatch ? "The cube before the timer started did not match the written scramble (a turn may have been missed or reversed)." : "This solve could not be followed from start to end.") :
     `Not reconstructed yet. <button id="process">Process this solve</button> <button id="skipProc" hidden>Stop</button>
      <div class="pbar" id="pbar" hidden><span></span></div>
      <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`;

@@ -170,3 +170,37 @@ def test_follower_keeps_box_briefly():
     f = CubeFollower(Once())
     boxes = f.crop_batch([FrameRef(1280, 720, None) for _ in range(12)])
     assert all(b is not None for b in boxes[:9]) and all(b is None for b in boxes[9:])
+
+
+def test_follower_detect_every_reduces_looks_and_interpolates():
+    class Moving:
+        crop_margin = 1.5
+
+        def __init__(self):
+            self.looks = []
+
+        def look(self, looks):
+            out = []
+            for lk in looks:
+                i = lk.frame.image
+                self.looks.append(i)
+                out.append(Detection(BoxF(100.0 + i * 25.0, 100.0 + i * 10.0, 400.0, 400.0), 0.9))
+            return out
+
+    det = Moving()
+    follower = CubeFollower(det, detect_every=4)
+    frames = [FrameRef(1280, 720, i) for i in range(8)]
+    boxes = follower.crop_batch(frames)
+
+    assert det.looks == [0, 4]
+    assert len(boxes) == 8
+    assert all(b is not None for b in boxes)
+    assert boxes[0].x != boxes[4].x and boxes[0].y != boxes[4].y
+    for j in (1, 2, 3):
+        t = j / 4.0
+        assert boxes[j].x == pytest.approx(boxes[0].x + (boxes[4].x - boxes[0].x) * t)
+        assert boxes[j].y == pytest.approx(boxes[0].y + (boxes[4].y - boxes[0].y) * t)
+        assert boxes[j].w == pytest.approx(boxes[0].w + (boxes[4].w - boxes[0].w) * t)
+        assert boxes[j].h == pytest.approx(boxes[0].h + (boxes[4].h - boxes[0].h) * t)
+    for j in (5, 6, 7):
+        assert boxes[j] == boxes[4]

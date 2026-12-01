@@ -151,7 +151,7 @@ def _solves(colours: np.ndarray, perms: list[np.ndarray]) -> bool:
 
 def name_pll(colours: np.ndarray, last_face: str) -> str | None:
     """The PLL label of the cuber's alg that solves this last layer (None: none of them)."""
-    if _solves(colours, [np.arange(54)]):
+    if _solves(colours, _held_perms("", last_face)):
         return "skip"
     for name, alg in PLL_ALGS.items():
         if _solves(colours, _held_perms(alg, last_face)):
