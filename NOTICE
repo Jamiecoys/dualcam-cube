@@ -9,3 +9,5 @@ and is available at http://www.apache.org/licenses/LICENSE-2.0.
   used unmodified.
 - Ported logic (where marked in the source): model input/output handling, crop and
   letterbox geometry, second-look detection, reading thresholds and the beam-search decoder.
+- Test fixtures: tests/fixtures/cubevision/*.json, copied unmodified from
+  crates/cube-infer/tests (written by ChronoCube's scripts), used to check the ports.

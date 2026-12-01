@@ -154,6 +154,45 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _session_arg(path: Path) -> Path | None:
+    if not (path / "session.json").exists():
+        print(f"error: {path} is not a session (no session.json)", file=sys.stderr)
+        return None
+    return path
+
+
+def _cmd_read(args: argparse.Namespace) -> int:
+    from dualcam.vision.coverage import format_coverage
+    from dualcam.vision.read_session import read_session
+
+    if _session_arg(args.session) is None:
+        return 2
+    print(f"reading {args.session}")
+    report = read_session(
+        args.session,
+        args.models,
+        args.device,
+        debug=not args.no_debug,
+        mirror_frames=args.mirror_frames,
+        window_ms=args.window,
+    )
+    print(format_coverage(report))
+    return 0
+
+
+def _cmd_coverage(args: argparse.Namespace) -> int:
+    from dualcam.vision.coverage import coverage, format_coverage
+    from dualcam.vision.read_session import load_readings
+
+    if _session_arg(args.session) is None:
+        return 2
+    if not (args.session / "readings.jsonl").exists():
+        print(f"error: no readings in {args.session}: run `dualcam read` first", file=sys.stderr)
+        return 2
+    print(format_coverage(coverage(load_readings(args.session), args.window)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="dualcam")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -175,6 +214,18 @@ def main(argv: list[str] | None = None) -> int:
     rp = sub.add_parser("report", help="frame rates and camera skew of a recorded session")
     rp.add_argument("session", type=Path)
     rp.set_defaults(func=_cmd_report)
+    rd = sub.add_parser("read", help="run the detector and reader over a session's videos")
+    rd.add_argument("session", type=Path)
+    rd.add_argument("--models", type=Path, default=m.DEFAULT_DIR)
+    rd.add_argument("--device", choices=["auto", "cpu", "coreml"], default="auto")
+    rd.add_argument("--no-debug", action="store_true", help="skip the annotated videos")
+    rd.add_argument("--mirror-frames", type=int, default=150, help="frames with a cube also read mirrored")
+    rd.add_argument("--window", type=float, default=250.0, help="coverage window, ms")
+    rd.set_defaults(func=_cmd_read)
+    cv = sub.add_parser("coverage", help="coverage report from a session's readings")
+    cv.add_argument("session", type=Path)
+    cv.add_argument("--window", type=float, default=250.0)
+    cv.set_defaults(func=_cmd_coverage)
     f = sub.add_parser("fetch-models", help="download and checksum cubevision's v7 models")
     f.add_argument("--dir", type=Path, default=m.DEFAULT_DIR)
     f.set_defaults(func=_cmd_fetch_models)

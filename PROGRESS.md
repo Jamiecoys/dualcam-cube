@@ -83,6 +83,44 @@ Continuity Camera.
 - Preview window and space key worked in the real recording.
 - Only one real recording so far; re-check the lag on the Milestone 2 sessions.
 
+## Milestone 2: Readings from both cameras: built, first real numbers (2026-12-01)
+
+**Works**
+- Ports from cubevision, checked against its own fixtures: letterbox / unletterbox / reader crop / square crop
+  (bit-exact), box tracker and batch follower with the second look for small cubes (same boxes and same looks asked),
+  reader output → readings thresholds (bit-exact), motion meter. Model wrappers reproduce cubevision's
+  `reference.json` outputs within 1e-4.
+- `dualcam read <session>` → `readings.jsonl` (per frame per camera: crop, motion, still, raw outputs, faces read;
+  the first 150 cube frames per camera also read mirrored, for the mirror test in the decoder), `debug_camN.mp4`,
+  `coverage.json`. `dualcam coverage <session> [--window ms]` recomputes the report.
+- Detector on the CPU (faster there); reader on CoreML, falling back to the CPU if CoreML fails a run (it failed a
+  detector batch once, intermittently).
+- 175 tests.
+
+**First session** (`20261201-155609`, 12.6 s; looks like solved → scramble, to confirm)
+
+| | cam0 Mac | cam1 iPhone |
+|---|---|---|
+| cube found | 100 % | 94 % |
+| usable frames (≥ 1 face read) | 80 % | 31 % |
+| faces per usable frame | 1.6 | 1.2 |
+| processing speed | 7.8 fps | 9.5 fps |
+
+Coverage (250 ms windows, % of windows where the face was read):
+
+| | U (white) | R | F | D (yellow) | L | B |
+|---|---|---|---|---|---|---|
+| cam0 | 4 | 22 | 29 | 100 | 37 | 37 |
+| cam1 | 29 | 14 | 12 | 37 | 8 | 27 |
+| either | 31 | 35 | 37 | 100 | 43 | 53 |
+| only cam1 | 27 | 14 | 8 | 0 | 6 | 16 |
+
+- Windows with ≥ 3 faces read (either camera): 73 %.
+- **The iPhone adds what the Mac misses: white (the bottom face while solving) 4 % → 31 %, B 37 % → 53 %.**
+- The iPhone was aimed too high (cube often cut off at the bottom of its frame): it should do much better placed
+  low and to the side, aimed at the cube.
+- "Read" is not "read right": correctness is measured in Milestone 4 against known moves.
+
 ## Decisions (2026-12-01)
 
 - **Offline first.** Reconstruction runs after the solve from the saved videos; nothing needs to run live.
