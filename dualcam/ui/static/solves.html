@@ -42,6 +42,9 @@
   .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .mid { font-size: 17px; font-weight: 600; }
   .caseline { display: flex; align-items: center; gap: 8px; }
+  .looks { margin: 4px 0 2px; display: grid; gap: 4px; font-size: 12px; }
+  .look { display: flex; align-items: center; gap: 6px; }
+  .look .v.ok { color: var(--pll); } .look .v.warn { color: #b7791f; } .look .v.bad { color: #c53030; font-weight: 600; }
   img.case { vertical-align: middle; margin-right: 6px; border-radius: 4px; flex: none; }
   /* player */
   .player { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 12px; }
@@ -126,6 +129,17 @@
 // A case's picture (top view, yellow top) next to its name; nothing for a skip or an unknown case
 const caseImg = (kind, name, px = 44) => name && name !== "skip" && name !== "?"
   ? `<img class="case" src="/api/case/${kind}/${encodeURIComponent(name)}.svg?size=${px * 2}" width="${px}" height="${px}" alt="" title="${esc(name)}" onerror="this.remove()">` : "";
+// The looks of an OLL / PLL step (2-look shown as two rows): case picture, case, and how the alg went
+const VERDICT = {clean: "ok", "several algs": "ok", slip: "warn", "wrong alg": "bad", other: "warn"};
+function looksHtml(name) {
+  const ll = P.a.last_layer && P.a.last_layer[name];
+  if (!ll) return "";
+  const kind = name.toLowerCase();
+  return `<div class="looks">${ll.looks.map(l => {
+    const part = ll.two_look ? `<b>${esc(l.part)}${l.shape ? " (" + esc(l.shape) + ")" : ""}</b> · ` : "";
+    return `<div class="look">${caseImg(kind, l.case, 30)}<span>${part}${esc(l.case || "?")} · <span class="v ${VERDICT[l.verdict] || ""}">${esc(l.text)}</span>${l.alg && l.verdict !== "clean" ? `<br><span class="note">your alg: ${esc(l.alg)}</span>` : ""}</span></div>`;
+  }).join("")}</div>`;
+}
 const COL = n => n === "cross" ? "var(--cross)" : n.startsWith("F2L") ? "var(--f2l)" : n === "OLL" ? "var(--oll)" : "var(--pll)";
 const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -284,6 +298,7 @@ function buildSteps() {
     return `<div class="step" id="step${i}"><div class="head" data-i="${i}">
         <div class="name"><span class="dot" style="background:${COL(s.name)}"></span>${esc(P.details[i]?.title || s.name)}</div>
         <div class="nums">${caseName ? caseImg(s.name.toLowerCase(), caseName, 36) : ""}${[label, caseName].filter(Boolean).map(esc).join(" · ")}${label || caseName ? "<br>" : ""}${fmt(s.time_ms)} · look ${fmt(s.recognition_ms)} · ${s.moves.length} moves${s.tps ? " · " + s.tps.toFixed(1) + " tps" : ""}</div></div>
+      ${looksHtml(s.name)}
       <div class="mvs">${chips || '<span class="note">nothing to do (skip)</span>'}</div></div>`;
   }).join("");
   document.querySelectorAll(".step .head").forEach(h => h.onclick = () => gotoStep(+h.dataset.i));

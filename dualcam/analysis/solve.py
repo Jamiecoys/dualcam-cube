@@ -147,6 +147,9 @@ def analyse(
         from dualcam.analysis.coach import step_labels
 
         out["step_labels"] = step_labels(start_colours, stages)
+        from dualcam.analysis.lastlayer import last_layer
+
+        out["last_layer"] = last_layer(start_colours, stages, turns)
         from dualcam.analysis.coach import coach_solve, gaps
 
         pause_list = gaps([t for _, t in turns], [st["start_ms"] for st in stages["stages"] if st["moves"]])
