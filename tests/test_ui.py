@@ -24,7 +24,22 @@ def root(tmp_path):
                     "hold_at_start": "x2 y2",
                     "oll_case": "Sune",
                     "pll_case": "T",
-                    "cfop": {"total_ms": 9000, "moves": 50, "solved": True, "stages": []},
+                    "cfop": {
+                        "total_ms": 9000,
+                        "moves": 50,
+                        "solved": True,
+                        "stages": [
+                            {
+                                "name": "cross",
+                                "moves": ["R"] * 6,
+                                "start_ms": 100,
+                                "end_ms": 2000,
+                                "recognition_ms": 100,
+                                "time_ms": 2000,
+                                "tps": 3,
+                            }
+                        ],
+                    },
                 },
             }
         )
@@ -63,3 +78,10 @@ def test_no_way_out_of_the_sessions_folder(root, bad):
     # (the client may normalise ".." to another legitimate page): never the secret, never a video
     r = c.get(f"/api/sessions/20261201-161604/video/{bad}")
     assert r.text != "no" and r.headers.get("content-type") != "video/mp4"
+
+
+def test_analyse_page_and_api(root):
+    c = TestClient(create_app(root))
+    assert "Where your time goes" in c.get("/analyse").text
+    got = c.get("/api/analysis").json()
+    assert got["solves"] == 1 and got["mean_ms"] == 9000

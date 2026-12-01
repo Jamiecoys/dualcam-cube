@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualCam Analyse</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+    --accent: #2f6fdf; --accent-soft: #e6eefc; --warn: #b5671b; --warn-soft: #fbefe0;
+    --cross: #8e5bd0; --f2l: #2f6fdf; --oll: #d9a400; --pll: #1f8a4c;
+    --turn: #2f6fdf; --look: #d9a400; --pause: #c33b32;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #f2f2f4; --muted: #9a9aa2; --line: #303035;
+            --accent: #6f9ef0; --accent-soft: #24304a; --warn: #e3a05a; --warn-soft: #3a2a19; --pause: #f07267; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header nav a { color: var(--muted); text-decoration: none; margin-right: 14px; }
+  header nav a.on { color: var(--ink); font-weight: 600; }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 50px; display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .stats { display: flex; gap: 30px; flex-wrap: wrap; }
+  .stats span { display: block; color: var(--muted); font-size: 12px; }
+  .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 6px 0; }
+  .bar div { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.n, th.n { text-align: right; }
+  td a { color: var(--accent); text-decoration: none; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .tip { padding: 9px 0; border-top: 1px solid var(--line); }
+  .tip:first-of-type { border-top: 0; }
+  .tip b { font-size: 15px; }
+  .tip .save { float: right; color: var(--warn); background: var(--warn-soft); border-radius: 10px; padding: 0 9px; font-size: 12px; }
+  .tip .drill { color: var(--muted); }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .note { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  @media (max-width: 860px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>DualCam Cube</h1><nav><a href="/">Timer</a><a href="/solves">Solves</a><a href="/analyse" class="on">Analyse</a></nav></header>
+<main id="m"><div class="empty">Loading…</div></main>
+<script>
+const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const COL = n => n === "cross" ? "var(--cross)" : n.startsWith("F2L") ? "var(--f2l)" : n === "OLL" ? "var(--oll)" : "var(--pll)";
+
+function trend(history) {
+  const pts = history.filter(h => h.ms != null);
+  if (pts.length < 2) return '<div class="note">The trend appears after two reconstructed solves.</div>';
+  const W = 1000, H = 160, pad = 28, max = Math.max(...pts.map(p => p.ms)) * 1.1, min = Math.min(...pts.map(p => p.ms)) * 0.9;
+  const x = i => pad + i * (W - 2 * pad) / (pts.length - 1), y = v => H - pad - (v - min) / (max - min) * (H - 2 * pad);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.ms).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Solve times">
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    ${pts.map((p, i) => `<a href="/solves#${p.id}"><circle cx="${x(i)}" cy="${y(p.ms)}" r="4" fill="var(--accent)"><title>${fmt(p.ms)}</title></circle></a>`).join("")}
+    <text x="4" y="${y(max / 1.1 * 1.0) + 4}">${fmt(max / 1.1)}</text><text x="4" y="${y(min / 0.9) + 4}">${fmt(min / 0.9)}</text>
+  </svg>`;
+}
+
+async function load() {
+  const s = await (await fetch("/api/analysis")).json();
+  const m = document.getElementById("m");
+  if (!s.mean_ms) { m.innerHTML = '<div class="card empty">No reconstructed solves yet. Time a few on the Timer page.</div>'; return; }
+  const ts = s.time_split, tot = (ts.turning + ts.looking + ts.paused) || 1;
+  const stages = Object.entries(s.stages);
+  const stTot = stages.reduce((t, [, v]) => t + v.time, 0) || 1;
+  const caseTable = step => s.cases[step].length ? `<table><tr><th>${step} case</th><th class="n">Times</th><th class="n">Look</th><th class="n">Turning</th><th class="n">Moves</th></tr>
+      ${s.cases[step].map(c => `<tr><td>${esc(c.case)}</td><td class="n">${c.n}</td><td class="n">${fmt(c.look)}</td><td class="n">${fmt(c.exec)}</td>
+        <td class="n">${c.moves.toFixed(0)}</td></tr>`).join("")}</table>` : `<div class="note">No ${step} yet.</div>`;
+  m.innerHTML = `
+    <div class="card"><div class="stats">
+      <div><span>Solves analysed</span><div class="big">${s.solves}</div></div>
+      <div><span>Mean</span><div class="big">${fmt(s.mean_ms)}</div></div>
+      <div><span>Best</span><div class="big">${fmt(s.best_ms)}</div></div>
+      <div><span>Moves</span><div class="big">${s.mean_moves.toFixed(0)}</div></div>
+      <div><span>TPS</span><div class="big">${s.mean_tps.toFixed(2)}</div></div>
+      <div><span>Without pauses</span><div class="big">${fmt(s.mean_ms - ts.paused)}</div></div>
+    </div></div>
+    <div class="row">
+      <div class="card"><h2>Where your time goes (average)</h2>
+        <div class="bar"><div style="width:${ts.turning / tot * 100}%;background:var(--turn)">turning ${fmt(ts.turning)}</div>
+          <div style="width:${ts.looking / tot * 100}%;background:var(--look)">looking ${fmt(ts.looking)}</div>
+          <div style="width:${ts.paused / tot * 100}%;background:var(--pause)">paused ${fmt(ts.paused)}</div></div>
+        <div class="legend"><span><i style="background:var(--turn)"></i>turning</span><span><i style="background:var(--look)"></i>looking before each step (recognition)</span>
+          <span><i style="background:var(--pause)"></i>pauses inside a step (look-ahead)</span></div>
+        <h2 style="margin-top:16px">Steps (average)</h2>
+        <div class="bar">${stages.map(([n, v]) => `<div style="width:${v.time / stTot * 100}%;background:${COL(n)}" title="${n} ${fmt(v.time)}">${n.replace("F2L ", "P")}</div>`).join("")}</div>
+        <table><tr><th>Step</th><th class="n">Time</th><th class="n">Look</th><th class="n">Moves</th></tr>
+          ${stages.map(([n, v]) => `<tr><td><span class="dot" style="background:${COL(n)}"></span>${esc(n)}</td><td class="n">${fmt(v.time)}</td>
+            <td class="n">${fmt(v.look)}</td><td class="n">${v.moves.toFixed(1)}</td></tr>`).join("")}</table>
+      </div>
+      <div class="card"><h2>What to work on (average time it would save per solve)</h2>
+        ${s.tips.length ? s.tips.map(t => `<div class="tip"><span class="save">~${(t.saves_ms_per_solve / 1000).toFixed(1)} s</span>
+          <b>${esc(t.area)}</b> <span class="note">in ${t.in_solves} of ${s.solves} solves</span><div class="drill">${esc(t.drill)}</div></div>`).join("")
+          : '<div class="note">Nothing stands out yet.</div>'}
+        ${s.two_look.OLL || s.two_look.PLL ? `<div class="note" style="margin-top:10px">2-look used: OLL ${s.two_look.OLL}×, PLL ${s.two_look.PLL}×.</div>` : ""}
+        <div class="note" style="margin-top:10px">Targets from published guidance: cross ≤ 8 moves, F2L ≈ 30, full CFOP ≈ 55–60 moves.</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="card"><h2>OLL cases (slowest first)</h2>${caseTable("OLL")}</div>
+      <div class="card"><h2>PLL cases (slowest first)</h2>${caseTable("PLL")}</div>
+    </div>
+    <div class="card"><h2>Times</h2>${trend(s.history)}</div>`;
+}
+load();
+</script>
+</body>
+</html>

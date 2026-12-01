@@ -183,8 +183,12 @@ def coach_solve(analysis: dict, pause_list: list[dict], total_ms: float | None =
             )
     cross_paused = per_stage.get("cross", 0.0)
     if cross_paused > 500:
-        tip("Cross", f"{cross_paused / 1000:.1f} s of pauses during the cross.", cross_paused * 0.8,
-            "Plan the whole cross in inspection, then turn it without stopping.")
+        tip(
+            "Cross",
+            f"{cross_paused / 1000:.1f} s of pauses during the cross.",
+            cross_paused * 0.8,
+            "Plan the whole cross in inspection, then turn it without stopping.",
+        )
     if stages and stages[0]["name"] == "cross" and stages[0]["recognition_ms"] > 600:
         tip(
             "Cross",

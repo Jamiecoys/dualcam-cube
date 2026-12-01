@@ -78,6 +78,16 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
     def solves_page() -> str:
         return (STATIC / "solves.html").read_text()
 
+    @app.get("/analyse", response_class=HTMLResponse)
+    def analyse_page() -> str:
+        return (STATIC / "analyse.html").read_text()
+
+    @app.get("/api/analysis")
+    def analysis() -> dict:
+        from dualcam.analysis.trends import solve_rows, summary
+
+        return summary(solve_rows(root))
+
     @app.get("/api/sessions")
     def sessions() -> list[dict]:
         if not root.is_dir():
