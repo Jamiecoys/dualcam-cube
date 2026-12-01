@@ -34,7 +34,7 @@ Continuity Camera.
   hidden `.pth` files, so `import dualcam` failed after every reinstall. Fixed for good: the venv lives at
   `~/.local/share/venvs/dualcam` and `.venv` is a symlink to it. Tests don't depend on it (`pythonpath = ["."]`).
 
-## Milestone 1: Two-camera capture: built, waiting for the real-cube test
+## Milestone 1: Two-camera capture ✅ (2026-12-01)
 
 **Works**
 - `dualcam cameras` lists cameras by name; `--check` opens each index, measures it and shows a labelled snapshot.
@@ -60,9 +60,28 @@ Continuity Camera.
 - **Skew not yet measured reliably**: whatever happens to be in front of the cameras gives inconsistent answers.
   Needs a recording where both cameras see the same cube motion.
 
-**Not yet verified**
-- The preview window and space/q keys (needs a person at the keyboard).
-- Skew under 50 ms on a real solve.
+- The headless skews above were noise (no shared motion); the real recording below supersedes them.
+
+**Real solve** (`data/sessions/20261201-155609`, 12.6 s, sync shake at ~2.6–3.6 s, then solve)
+
+| | cam0 FaceTime | cam1 iPhone |
+|---|---|---|
+| fps | 29.99 | 29.84 |
+| interval p50 / p95 / max | 33.3 / 36.3 / 72.3 ms | 33.4 / 37.9 / 96.0 ms |
+| long gaps | 1 | 5 |
+
+| Lag of cam1 vs cam0 (motion cross-correlation) | Lag | Correlation |
+|---|---|---|
+| sync shake (0–4 s) | −15.3 ms | 0.59 |
+| solve (4–12.6 s) | +16.2 ms | 0.86 |
+| whole recording | −13.0 ms | 0.62 |
+
+- **Skew is within ±16 ms, about ±½ frame: under the 50 ms target with no correction.** The spread (~31 ms) is
+  one frame at 30 fps, the resolution limit of this measurement. The iPhone does not arrive noticeably late.
+- Decision: use the arrival timestamps as recorded; keep the measured lag in `report.json` and only apply it if a
+  later session shows a steady offset of more than one frame.
+- Preview window and space key worked in the real recording.
+- Only one real recording so far; re-check the lag on the Milestone 2 sessions.
 
 ## Decisions (2026-12-01)
 
