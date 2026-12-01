@@ -325,7 +325,14 @@ def _cmd_app(args: argparse.Namespace) -> int:
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
-        uvicorn.run(create_app(args.root, rig, Jobs()), host="127.0.0.1", port=args.port, log_level="warning")
+        # the camera previews are endless streams: don't wait for them to finish when stopping
+        uvicorn.run(
+            create_app(args.root, rig, Jobs()),
+            host="127.0.0.1",
+            port=args.port,
+            log_level="warning",
+            timeout_graceful_shutdown=2,
+        )
     finally:
         rig.close()
     return 0

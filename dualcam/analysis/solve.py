@@ -36,7 +36,9 @@ def camera_orientations(records: list[dict]) -> dict[int, list[tuple[float, np.n
     return out
 
 
-def holds_over_time(records: list[dict], hold: str, learn_from: tuple[float, float] | None) -> dict:
+def holds_over_time(
+    records: list[dict], hold: str, learn_from: tuple[float, float] | None, saved: dict[int, np.ndarray] | None = None
+) -> dict:
     """Each camera's rotation, learnt over `learn_from` (ms) where the cube was held in `hold` (else assumed facing the
     cuber); the camera whose orientation fits the known hold most consistently there drives the holds, the other only
     fills stretches the first does not see (300 ms or more)."""
@@ -52,6 +54,9 @@ def holds_over_time(records: list[dict], hold: str, learn_from: tuple[float, flo
             k = learn_camera(known, hold)
             if k is not None:
                 quality[c] = float(np.mean([snap(k.T @ o)[1] < ACCEPT for o in known]))
+        if k is None and saved and c in saved:  # no scramble footage: the camera's saved calibration
+            k = saved[c]
+            quality[c] = float(np.mean([snap(k.T @ o)[1] < ACCEPT for _, o in samples])) if samples else 0.0
         ks[c] = k if k is not None else FACING
         quality.setdefault(c, 0.0)
     order = sorted(cams, key=lambda c: (-quality[c], c))
@@ -104,9 +109,10 @@ def analyse(
     hold: str,
     learn_from: tuple[float, float] | None,
     scramble: str = "",
+    saved: dict[int, np.ndarray] | None = None,
 ) -> dict:
     turns = simplify_timed(face_turns(solve_part["moves"]))
-    holds = holds_over_time(records, hold, learn_from)
+    holds = holds_over_time(records, hold, learn_from, saved)
     spans = [s for s in holds["spans"] if s.end >= solve_part["start_ms"]] or holds["spans"][-1:]
     events = cuber_notation(turns, spans)
     stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
@@ -122,6 +128,7 @@ def analyse(
         "hold_at_start": hold_at(spans, turns[0][1]) if turns else hold,
         "camera_rotations": holds["cameras"],
         "orientation_camera": holds["primary"],
+        "calibration_source": "this recording's scramble" if learn_from else "saved" if saved else "assumed",
         "orientation_quality": holds["quality"],
         "cfop": stages,
     }

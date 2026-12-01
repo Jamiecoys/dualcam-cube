@@ -47,7 +47,10 @@
   .centre { display: flex; flex-direction: column; align-items: center; padding: 22px 24px; gap: 10px; min-width: 0; }
   .scramble { font: 600 21px/1.5 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; max-width: 760px;
               word-spacing: 4px; }
-  .scramble-tools { display: flex; gap: 8px; }
+  .scramble-tools { display: flex; gap: 8px; align-items: center; }
+  .badge { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--line); color: var(--muted); }
+  .badge.ok { background: var(--good-soft); color: var(--good); }
+  .badge.bad { background: var(--warn-soft); color: var(--warn); }
   button { border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px;
            padding: 5px 11px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
@@ -96,11 +99,12 @@
   </aside>
   <div class="centre">
     <div class="scramble" id="scramble">…</div>
-    <div class="scramble-tools"><button id="next" title="New scramble (N)">New scramble</button></div>
+    <div class="scramble-tools"><button id="next" title="New scramble (N)">New scramble</button>
+      <span class="badge" id="verify" title="Checked against the cameras before you start">scramble not checked yet</span></div>
     <twisty-player class="net" id="net" visualization="2D" control-panel="none" background="none"></twisty-player>
     <div class="timer" id="timer">0.00</div>
     <div class="under"><span>ao5 <b id="ao5">–</b></span><span>ao12 <b id="ao12">–</b></span></div>
-    <div class="hint" id="hint">Start with a solved cube, scramble it in view of both cameras, then hold space until the time turns green and let go to start.</div>
+    <div class="hint" id="hint">Scramble the cube in view of the cameras (the badge turns green when it matches), then hold space until the time turns green and let go to start. Recording starts when you press space.</div>
     <div class="opts">
       <label><input type="checkbox" id="insp"> WCA inspection (15 s)</label>
       <span>Ctrl+1 / 2 / 3: last solve OK / +2 / DNF · Ctrl+Z: remove last</span>
@@ -109,6 +113,9 @@
   <aside class="right">
     <div class="overall" id="overall"><b>Checking the cameras…</b></div>
     <div id="cams"></div>
+    <div class="cam" id="calib"><div class="top"><b>Camera calibration</b><span class="pill" id="calPill">…</span></div>
+      <div class="note" id="calNote">Lets the app write your moves as you see them. Hold the cube still with <b>white on top and green facing you</b>, in view of both cameras, then press the button (3 seconds). Redo it if you move a camera.</div>
+      <button id="calBtn" style="margin-top:8px">Calibrate cameras</button></div>
   </aside>
 </main>
 <script>
@@ -175,12 +182,18 @@ async function newScramble() {
   if (!live) return;
   const r = await (await fetch("/api/live/scramble", {method: "POST"})).json();
   $("scramble").textContent = r.scramble;
+  verifyHits = {ok: 0, mismatch: 0};
+  showVerify("unknown", 0);
   await customElements.whenDefined("twisty-player");
   $("net").experimentalSetupAlg = r.scramble;
   $("timer").textContent = "0.00";
   setState("scramble");
 }
+// Recording starts when space is first pressed (with the two seconds before it); the marks need it to have started
+let armed = null;
+function arm() { if (!armed) armed = fetch("/api/live/arm", {method: "POST"}); return armed; }
 async function mark(name) {
+  await arm();
   await fetch("/api/live/mark", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
 }
 
@@ -201,6 +214,7 @@ window.addEventListener("keydown", e => {
     if (e.repeat) return;
     if (st === "scramble" || st === "inspect") {
       const from = st;
+      arm();
       setState("holding");
       holdTimer = setTimeout(() => { if (st === "holding") setState("ready"); }, HOLD_MS);
       holdTimer.from = from;
@@ -238,6 +252,7 @@ async function stop() {
   setTimeout(async () => {        // a little more video after the last turn
     await fetch("/api/live/finish", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({penalty, inspection_ms: insp})});
+    armed = null;
     await loadSessions();
     newScramble();
   }, 500);
@@ -284,6 +299,40 @@ function renderCheck(c) {
       ${cam.advice.length ? `<ul>${cam.advice.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
   }
 }
+let verifyHits = {ok: 0, mismatch: 0};
+function showVerify(v, faces) {
+  const b = $("verify");
+  b.className = "badge" + (v === "ok" ? " ok" : v === "mismatch" ? " bad" : "");
+  b.textContent = v === "ok" ? "✓ scramble matches" : v === "mismatch" ? "⚠ cube doesn't match the scramble: check it"
+    : faces ? "checking the scramble…" : "show the scrambled cube to the cameras";
+}
+let verifying = false;
+async function verifyScramble() {
+  if (!live || verifying || !["scramble", "inspect"].includes(st) || document.hidden) return;
+  verifying = true;
+  try {
+    const r = await fetch("/api/live/verify");
+    if (!r.ok) return;
+    const v = await r.json();
+    // a verdict shows once two checks in a row agree (one blurry frame says nothing)
+    for (const k of ["ok", "mismatch"]) verifyHits[k] = v.verdict === k ? verifyHits[k] + 1 : 0;
+    showVerify(verifyHits.ok >= 2 ? "ok" : verifyHits.mismatch >= 2 ? "mismatch" : "unknown", v.faces);
+  } finally { verifying = false; }
+}
+function calibrated(s) {
+  const all = s.cameras.length && s.calibrated.length === s.cameras.length;
+  $("calPill").className = "pill " + (all ? "ok" : "warn");
+  $("calPill").textContent = all ? "calibrated" : s.calibrated.length ? "partly" : "not yet";
+}
+async function calibrate() {
+  $("calBtn").disabled = true;
+  $("calNote").textContent = "Hold still… (3 seconds)";
+  const r = await (await fetch("/api/live/calibrate", {method: "POST"})).json();
+  $("calNote").innerHTML = Object.entries(r.cameras).map(([name, c]) =>
+    `${esc(name)}: ${c.ok ? "✓ calibrated" : "✗ " + esc(c.why)}`).join("<br>");
+  $("calBtn").disabled = false;
+  status();
+}
 let checking = false;
 async function check() {
   if (!live || checking || !["scramble", "idle", "inspect"].includes(st) || document.hidden) return;
@@ -298,8 +347,9 @@ async function status() {
   if (!r.ok) return;
   const s = await r.json();
   $("rec").classList.toggle("on", !!s.recording);
-  $("recText").textContent = s.recording ? `recording ${s.recording.seconds.toFixed(0)} s` : "not recording";
-  if (!s.recording && st === "scramble") { setState("idle"); $("hint").textContent = "Recording stopped (left idle). Press N for a new scramble."; }
+  $("recText").textContent = s.recording ? `recording ${s.recording.seconds.toFixed(0)} s` : "not recording (starts with space)";
+  if (!s.recording && armed && st === "scramble") { armed = null; }
+  calibrated(s);
   if (Object.values(s.jobs).some(j => j !== "done" && j !== "failed") || sessions.some(x => x.job && x.job !== s.jobs[x.id])) loadSessions();
 }
 
@@ -316,8 +366,11 @@ async function init() {
       + s.errors.map(e => `<div class="cam"><b>Camera problem</b><ul><li>${esc(e)}</li></ul></div>`).join("");
     newScramble();
     setInterval(check, 2500);
+    setInterval(verifyScramble, 1500);
     setInterval(status, 2000);
     check();
+    status();
+    $("calBtn").onclick = calibrate;
   }
   $("next").onclick = newScramble;
   loadSessions();

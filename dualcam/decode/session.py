@@ -264,6 +264,7 @@ def decode_session(
             from dualcam.analysis.solve import analyse
 
             learn = (0.0, split) if includes_scramble else None
+            saved = _saved_calibration(session, meta)
             result["analysis"] = analyse(
                 records if cams is None else [r for r in records if r["cam"] in cams],
                 asdict(part),
@@ -271,13 +272,41 @@ def decode_session(
                 hold,
                 learn,
                 scramble,
+                saved,
             )
+            if learn:  # a scramble watched in a known hold: keep its camera rotations for timer-only recordings
+                _keep_calibration(session, meta, result["analysis"])
             progress(f"  solve as written: {result['analysis']['cuber']}")
     if pool is not None:
         pool.shutdown()
     result["parts"] = [found[i] for i in range(len(segs))]
     bar.update(1.0, "done", force=True)
     return result
+
+
+def _saved_calibration(session: Path, meta: dict) -> dict[int, np.ndarray]:
+    from dualcam.capture import calibration
+
+    by_name = calibration.load(session.parent)
+    return {c["id"]: by_name[c["name"]] for c in meta["cameras"] if c["name"] in by_name}
+
+
+def _keep_calibration(session: Path, meta: dict, analysis: dict, min_quality: float = 0.6) -> None:
+    """Save each camera's rotation learnt from this recording's scramble, when its orientation fitted that hold
+    consistently (keys may be ints, or strings once read back from JSON)."""
+    from dualcam.capture import calibration
+
+    def get(d: dict, cid: int):
+        return d.get(cid, d.get(str(cid)))
+
+    good = {}
+    for c in meta["cameras"]:
+        k = get(analysis.get("camera_rotations", {}), c["id"])
+        q = get(analysis.get("orientation_quality", {}), c["id"]) or 0.0
+        if k is not None and q >= min_quality:
+            good[c["name"]] = np.asarray(k, float)
+    if good:
+        calibration.save(session.parent, good, f"scramble in {session.name}")
 
 
 def reanalyse(session: Path, progress=print) -> dict:
@@ -289,11 +318,14 @@ def reanalyse(session: Path, progress=print) -> dict:
     if solve is None or not solve["met"]:
         raise ValueError("no followed solve in this session's moves.json")
     records = load_readings(session)
+    meta = json.loads((session / "session.json").read_text())
     cams = result.get("cams")
     if isinstance(cams, list):
         records = [r for r in records if r["cam"] in cams]
     start = scrambled(result["scramble"], result["hold"])
     learn = (0.0, solve["start_ms"]) if result["includes_scramble"] else None
-    result["analysis"] = analyse(records, solve, start, result["hold"], learn, result["scramble"])
+    result["analysis"] = analyse(
+        records, solve, start, result["hold"], learn, result["scramble"], _saved_calibration(session, meta)
+    )
     progress(f"  solve as written: {result['analysis']['cuber']}")
     return result

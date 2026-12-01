@@ -39,7 +39,9 @@ def test_a_timed_solve_is_recorded_with_its_marks_and_queued(app):
     client, rig, root, ran = app
     assert client.get("/").status_code == 200 and "hold space" in client.get("/").text.lower()
     r = client.post("/api/live/scramble").json()
-    time.sleep(0.5)
+    assert client.get("/api/live/status").json()["recording"] is None  # nothing recorded until space
+    time.sleep(1.0)
+    r["session"] = client.post("/api/live/arm").json()["session"]
     assert client.post("/api/live/mark", json={"name": "start"}).status_code == 200
     time.sleep(0.6)
     assert client.post("/api/live/mark", json={"name": "stop"}).status_code == 200
@@ -48,6 +50,8 @@ def test_a_timed_solve_is_recorded_with_its_marks_and_queued(app):
     meta = json.loads((root / r["session"] / "session.json").read_text())
     assert meta["scramble"] == r["scramble"]
     assert 500 < meta["timer"]["stop"] - meta["timer"]["start"] < 1500
+    # the recording opens with the seconds before space was pressed (the scrambled cube)
+    assert meta["timer"]["start"] > 800
     for _ in range(50):
         if ran:
             break
@@ -59,7 +63,8 @@ def test_a_timed_solve_is_recorded_with_its_marks_and_queued(app):
 
 def test_penalty_and_trash(app):
     client, rig, root, _ = app
-    sid = client.post("/api/live/scramble").json()["session"]
+    client.post("/api/live/scramble")
+    sid = client.post("/api/live/arm").json()["session"]
     client.post("/api/live/mark", json={"name": "start"})
     client.post("/api/live/mark", json={"name": "stop"})
     client.post("/api/live/finish", json={})
@@ -73,7 +78,9 @@ def test_penalty_and_trash(app):
 def test_marks_need_a_recording_and_known_names(app):
     client, *_ = app
     assert client.post("/api/live/mark", json={"name": "start"}).status_code == 409
+    assert client.post("/api/live/arm").status_code == 409  # no scramble yet
     client.post("/api/live/scramble")
+    client.post("/api/live/arm")
     assert client.post("/api/live/mark", json={"name": "explode"}).status_code == 400
 
 
@@ -94,8 +101,9 @@ def test_without_cameras_the_root_goes_to_the_solves(tmp_path):
 
 def test_untimed_recordings_go_to_the_trash(app):
     client, rig, root, _ = app
-    first = client.post("/api/live/scramble").json()["session"]
-    client.post("/api/live/scramble")  # a new scramble without solving: the first recording is not a solve
+    client.post("/api/live/scramble")
+    first = client.post("/api/live/arm").json()["session"]  # space pressed, then let go too early
+    client.post("/api/live/scramble")  # a new scramble without solving: that recording is not a solve
     assert not (root / first).exists() and (root / ".trash" / first / "session.json").exists()
     assert all(s["id"] != first for s in client.get("/api/sessions").json())
 
@@ -127,7 +135,8 @@ def test_check_on_a_real_frame():
 
 def test_process_button_queues_a_session(app):
     client, rig, root, ran = app
-    sid = client.post("/api/live/scramble").json()["session"]
+    client.post("/api/live/scramble")
+    sid = client.post("/api/live/arm").json()["session"]
     client.post("/api/live/mark", json={"name": "start"})
     client.post("/api/live/mark", json={"name": "stop"})
     client.post("/api/live/finish", json={})

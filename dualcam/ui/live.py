@@ -45,8 +45,11 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
 
     @app.get("/api/live/status")
     def status() -> dict:
+        from dualcam.capture import calibration
+
         rig.tick()
-        return {**rig.status(), "jobs": jobs.all()}
+        calibrated = sorted(calibration.load(root))
+        return {**rig.status(), "jobs": jobs.all(), "calibrated": [c.name for c in rig.cams if c.name in calibrated]}
 
     @app.get("/api/live/preview/{cam_id}")
     def preview(cam_id: int) -> StreamingResponse:
@@ -83,9 +86,69 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
 
     @app.post("/api/live/scramble")
     def scramble() -> dict:
+        """A new scramble to do. Nothing is recorded until space is pressed (`/api/live/arm`)."""
         s = random_scramble()
-        session = rig.start(s)
-        return {"scramble": s, "session": session}
+        rig.set_scramble(s)
+        return {"scramble": s}
+
+    @app.post("/api/live/arm")
+    def arm() -> dict:
+        """Space pressed (or inspection started): start recording, opening with the last seconds kept."""
+        if not rig.scramble:
+            raise HTTPException(409, "no scramble yet")
+        return {"session": rig.start()}
+
+    @app.get("/api/live/verify")
+    def verify_scramble() -> dict:
+        """Does the cube in view look scrambled as the scramble says?"""
+        from dualcam.vision.verify import verify
+
+        if not rig.scramble:
+            return {"verdict": "unknown", "faces": 0}
+        if not check_lock.acquire(blocking=False):
+            raise HTTPException(429, "busy")
+        try:
+            det, rdr = _models()
+            return verify([rig.latest(c.cam_id) for c in rig.cams], det, rdr, rig.scramble)
+        finally:
+            check_lock.release()
+
+    @app.post("/api/live/calibrate")
+    def calibrate() -> dict:
+        """Learn each camera's rotation: the cube held white on top, green in front, for a few seconds."""
+        from dualcam.capture import calibration
+        from dualcam.decode.orientation import ACCEPT, learn_camera, snap
+        from dualcam.vision.verify import read_faces
+
+        det, rdr = _models()
+        seen: dict[int, list] = {c.cam_id: [] for c in rig.cams}
+        with check_lock:
+            end = time.monotonic() + 3.0
+            while time.monotonic() < end:
+                for c in rig.cams:
+                    img = rig.latest(c.cam_id)
+                    if img is None:
+                        continue
+                    faces, orientation = read_faces(img, det, rdr)
+                    if faces and orientation is not None:
+                        seen[c.cam_id].append(orientation.astype(float))
+                time.sleep(0.1)
+        out, keep = {}, {}
+        for c in rig.cams:
+            obs = seen[c.cam_id]
+            k = learn_camera(obs, "")
+            if k is None or len(obs) < 5:
+                out[c.name] = {"ok": False, "why": "the cube was not read clearly enough: hold it still, in view"}
+                continue
+            consistent = sum(snap(k.T @ o)[1] < ACCEPT for o in obs) / len(obs)
+            out[c.name] = {"ok": consistent >= 0.7, "frames": len(obs), "consistent": round(consistent, 2)}
+            if consistent >= 0.7:
+                keep[c.name] = k
+            else:
+                out[c.name]["why"] = "the readings disagreed: hold the cube still, white on top and green facing you"
+        if keep:
+            calibration.save(root, keep, "calibrate button")
+        return {"cameras": out, "saved": sorted(keep)}
 
     @app.post("/api/live/mark")
     def mark(m: Mark) -> dict:
