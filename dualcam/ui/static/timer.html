@@ -352,6 +352,10 @@ async function previewLoop(img) {
     if (!document.hidden) {
       try {
         const r = await fetch(`/api/live/frame/${id}?t=${Date.now()}`, {cache: "no-store"});
+        if (r.status === 404 && (await r.clone().json().catch(() => ({}))).detail === "Not Found") {
+          img.src = `/api/live/preview/${id}`;   // an app from before snapshots: its stream instead
+          return;
+        }
         if (r.ok) {
           const url = URL.createObjectURL(await r.blob());
           const old = img.src;
