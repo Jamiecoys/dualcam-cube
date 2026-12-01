@@ -30,8 +30,36 @@ Continuity Camera.
 - The still-gate and frame merging are per stream in cubevision; they need adapting for two cameras (notes §7.4).
 
 **Gotcha**
-- macOS sets the `hidden` flag on the venv's `.pth` files (iCloud-synced `~/Documents`?), and Python 3.12
-  then skips them, so `import dualcam` fails. Fix: `chflags nohidden .venv/lib/python3.12/site-packages/*.pth`.
-  Tests don't depend on it (`pythonpath = ["."]`).
+- macOS sets the `hidden` flag on files uv writes inside `~/Documents` (iCloud-synced), and Python 3.12 skips
+  hidden `.pth` files, so `import dualcam` failed after every reinstall. Fixed for good: the venv lives at
+  `~/.local/share/venvs/dualcam` and `.venv` is a symlink to it. Tests don't depend on it (`pythonpath = ["."]`).
 
-## Milestone 1: Two-camera capture: not started
+## Milestone 1: Two-camera capture: built, waiting for the real-cube test
+
+**Works**
+- `dualcam cameras` lists cameras by name; `--check` opens each index, measures it and shows a labelled snapshot.
+  OpenCV's index order = AVFoundation devices sorted by unique ID: **0 = iPhone, 1 = FaceTime** (checked).
+- `dualcam record --scramble "..."` (defaults `--cam0 facetime --cam1 iphone`, 1280x720 @ 30): preview side by
+  side, space starts/stops, q quits. Each camera on its own thread, stamped with `time.monotonic_ns` on delivery;
+  latest frame kept for the preview; while recording, every frame goes to a per-camera encoder thread.
+- Writes `data/sessions/<timestamp>/` with `cam0.mp4`, `cam1.mp4` (H.264 `avc1`), `timestamps.csv`,
+  `session.json`, and `report.json`.
+- `dualcam report <session>`: fps and interval jitter per camera, sampling phase, and the **skew**: the lag
+  between cameras for the same motion, from cross-correlating each video's motion, overall and per 5 s window.
+- 34 tests (synthetic lags recovered within 4 ms; end-to-end recording with two fake cameras).
+
+**Numbers (headless runs, no cube, 2026-12-01)**
+
+| Run | cam0 FaceTime | cam1 iPhone | Skew (cam1 − cam0) |
+|---|---|---|---|
+| 20 s | 29.99 fps, p95 37 ms, max 134 | 30.00 fps, p95 43 ms, max 140 | +65 ms (corr 0.71) |
+| 30 s | 29.98 fps, p95 38 ms, max 74 | 30.00 fps, p95 40 ms, max 89 | −52 ms (corr 0.39), windows 0 / 0 / −52 |
+
+- Both cameras hold 30 fps together at 720p; encoders keep up (backlog ≤ 8 frames); no frame lost in the pipeline.
+- The iPhone has a ~60 ms hitch about once a second (one late frame), still 30 fps on average.
+- **Skew not yet measured reliably**: whatever happens to be in front of the cameras gives inconsistent answers.
+  Needs a recording where both cameras see the same cube motion.
+
+**Not yet verified**
+- The preview window and space/q keys (needs a person at the keyboard).
+- Skew under 50 ms on a real solve.

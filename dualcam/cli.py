@@ -66,9 +66,115 @@ def _cmd_models(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _cmd_cameras(args: argparse.Namespace) -> int:
+    """List the cameras; with --check, open each index, measure it, and show a labelled snapshot."""
+    from dualcam.capture.camera import CameraThread, open_opencv
+    from dualcam.capture.devices import system_cameras
+
+    cams = system_cameras()
+    for i, c in enumerate(cams):
+        print(f"  {i}: {c.name}  ({c.kind}, {c.unique_id})")
+    if not cams:
+        print("  no cameras found")
+    if not args.check:
+        return 0
+    import cv2
+
+    tiles = []
+    for i, c in enumerate(cams):
+        try:
+            thread = CameraThread(i, open_opencv(i, args.width, args.height, args.fps), c.name).start()
+        except RuntimeError as e:
+            print(f"  index {i}: {e}")
+            continue
+        time.sleep(3)
+        frame, fps = thread.latest(), thread.fps()
+        thread.stop()
+        if frame is None:
+            print(f"  index {i}: opened but no frame")
+            continue
+        h, w = frame.image.shape[:2]
+        print(f"  index {i}: {w}x{h} at {fps:.1f} fps (expected: {c.name})")
+        tile = cv2.resize(frame.image, (w * 300 // h, 300))
+        cv2.putText(tile, f"index {i}: {c.name}?", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+        tiles.append(tile)
+    if tiles:
+        cv2.imshow("dualcam cameras: is each label right? any key closes", np.hstack(tiles))
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+        cv2.waitKey(1)
+    return 0
+
+
+def _cmd_record(args: argparse.Namespace) -> int:
+    from dualcam.capture import preview
+    from dualcam.capture.camera import CameraThread, open_opencv
+    from dualcam.capture.devices import resolve, system_cameras
+    from dualcam.capture.recorder import validate_scramble
+    from dualcam.capture.report import format_report, session_report
+
+    try:
+        scramble = validate_scramble(args.scramble)
+        cams = system_cameras()
+        indices = [resolve(args.cam0, cams), resolve(args.cam1, cams)]
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if indices[0] == indices[1]:
+        print("error: --cam0 and --cam1 are the same camera", file=sys.stderr)
+        return 2
+    threads = []
+    try:
+        for cam_id, index in enumerate(indices):
+            name = cams[index].name if index < len(cams) else f"camera {index}"
+            source = open_opencv(index, args.width, args.height, args.fps)
+            threads.append(CameraThread(cam_id, source, name).start())
+        session = preview.run(threads, indices, args.out, scramble, args.fps, (args.width, args.height))
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    finally:
+        for t in threads:
+            t.stop()
+    if session is None:
+        print("nothing recorded")
+        return 0
+    print(f"recorded {session}")
+    print(format_report(session_report(session)))
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    from dualcam.capture.report import format_report, session_report
+
+    if not (args.session / "session.json").exists():
+        print(f"error: {args.session} is not a session (no session.json)", file=sys.stderr)
+        return 2
+    print(format_report(session_report(args.session)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="dualcam")
     sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("cameras", help="list the cameras (--check: open each and show a snapshot)")
+    c.add_argument("--check", action="store_true")
+    c.add_argument("--width", type=int, default=1280)
+    c.add_argument("--height", type=int, default=720)
+    c.add_argument("--fps", type=int, default=30)
+    c.set_defaults(func=_cmd_cameras)
+    r = sub.add_parser("record", help="record both cameras (space starts/stops, q quits)")
+    r.add_argument("--scramble", required=True)
+    r.add_argument("--cam0", default="facetime", help="index or part of the name (default: facetime)")
+    r.add_argument("--cam1", default="iphone", help="index or part of the name (default: iphone)")
+    r.add_argument("--width", type=int, default=1280)
+    r.add_argument("--height", type=int, default=720)
+    r.add_argument("--fps", type=int, default=30)
+    r.add_argument("--out", type=Path, default=Path("data/sessions"))
+    r.set_defaults(func=_cmd_record)
+    rp = sub.add_parser("report", help="frame rates and camera skew of a recorded session")
+    rp.add_argument("session", type=Path)
+    rp.set_defaults(func=_cmd_report)
     f = sub.add_parser("fetch-models", help="download and checksum cubevision's v7 models")
     f.add_argument("--dir", type=Path, default=m.DEFAULT_DIR)
     f.set_defaults(func=_cmd_fetch_models)
