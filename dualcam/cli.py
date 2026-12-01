@@ -211,7 +211,9 @@ def _cmd_decode(args: argparse.Namespace) -> int:
     if _session_arg(args.session) is None:
         return 2
     print(f"decoding {args.session} (cameras: {args.cams})")
-    result = decode_session(args.session, _cams(args.cams), _options(args), hold=args.hold)
+    result = decode_session(
+        args.session, _cams(args.cams), _options(args), hold=args.hold, scramble_part=not args.solve_only
+    )
     out = args.session / ("moves.json" if args.cams == "both" else f"moves_cam{args.cams.replace(',', '')}.json")
     out.write_text(json.dumps(result, indent=2))
     for part in result["parts"]:
@@ -370,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         d.add_argument("session", type=Path)
         if name == "decode":
             d.add_argument("--cams", default="both", help="both, 0, 1 (default both)")
+            d.add_argument("--solve-only", action="store_true", help="skip decoding the scramble part (faster)")
         d.add_argument("--hold", default=None, help="how the cube was held to scramble, e.g. 'x2 y2' (default: found)")
         d.add_argument("--beam", type=int, default=1024)
         d.add_argument("--move-cost", type=float, default=1.8)

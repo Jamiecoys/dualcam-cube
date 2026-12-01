@@ -187,26 +187,40 @@ def read_session(
     mirror_frames: int = 150,
     window_ms: float = 250.0,
     progress: Callable[[str], None] = print,
+    parallel: bool = True,
 ) -> dict:
-    meta = json.loads((session / "session.json").read_text())
-    stamps = load_timestamps(session)
+    """Both cameras' videos through the models, at the same time (each its own models, the CPU cores shared)."""
+    import os
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
     from dualcam.progress import READ_SHARE, Progress
 
+    meta = json.loads((session / "session.json").read_text())
+    stamps = load_timestamps(session)
+    cams = meta["cameras"]
     bar = Progress(session, "reading", 0.0, READ_SHARE)
-    total = sum(len(stamps.get(c["id"], [])) for c in meta["cameras"]) or 1
-    done_before = 0
+    total = sum(len(stamps.get(c["id"], [])) for c in cams) or 1
+    done = {c["id"]: 0 for c in cams}
+    lock = threading.Lock()
     bar.update(0.0, "loading the models", force=True)
-    detector = OnnxDetector(model_dir, "cpu" if device == "auto" else device)
-    reader = OnnxReader(model_dir, device)
-    records: list[dict] = []
-    for cam in meta["cameras"]:
+    workers = len(cams) if parallel else 1
+    threads = max(1, (os.cpu_count() or 4) // workers)
+    used: list[tuple[OnnxDetector, OnnxReader]] = []
+
+    def one(cam: dict) -> list[dict]:
         cid = cam["id"]
+        detector = OnnxDetector(model_dir, "cpu" if device == "auto" else device, threads)
+        reader = OnnxReader(model_dir, device, threads)
+        used.append((detector, reader))
         progress(f"  reading cam{cid} ({cam['name']})")
 
-        def on_frames(k: int, before=done_before, cam=cid) -> None:
-            bar.update((before + k) / total, f"camera {cam}: {k} frames")
+        def on_frames(k: int) -> None:
+            with lock:
+                done[cid] = k
+                bar.update(sum(done.values()) / total, " · ".join(f"camera {c}: {n} frames" for c, n in done.items()))
 
-        records += read_camera(
+        return read_camera(
             session / cam["file"],
             cid,
             stamps.get(cid, np.empty(0)),
@@ -217,18 +231,24 @@ def read_session(
             progress,
             on_frames,
         )
-        done_before += len(stamps.get(cid, []))
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        records = [r for part in pool.map(one, cams) for r in part]
     records.sort(key=lambda r: (r["t"], r["cam"]))
     with (session / "readings.jsonl").open("w") as f:
         for r in records:
             f.write(json.dumps(r, separators=(",", ":")) + "\n")
     report = coverage(records, window_ms)
-    report["names"] = {c["id"]: c["name"] for c in meta["cameras"]}
+    report["names"] = {c["id"]: c["name"] for c in cams}
+    detector, reader = used[0]
     report["providers"] = {
         "detector": detector.session.get_providers()[0],
         "reader": reader.session.get_providers()[0],
         "fell_back": {
-            k: s.fell_back for k, s in (("detector", detector.session), ("reader", reader.session)) if s.fell_back
+            f"{k} {i}": s.fell_back
+            for i, (d, r) in enumerate(used)
+            for k, s in (("detector", d.session), ("reader", r.session))
+            if s.fell_back
         },
     }
     (session / "coverage.json").write_text(json.dumps(report, indent=2))

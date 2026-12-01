@@ -41,6 +41,8 @@ class Jobs:
         cmd = ["nice", "-n", "10", sys.executable, "-m", "dualcam", step, str(session)]
         if step == "read":
             cmd.append("--no-debug")
+        if step == "decode":
+            cmd.append("--solve-only")  # the scramble part only measures accuracy: not needed for the replay
         return subprocess.run(cmd, capture_output=True, text=True).returncode == 0
 
     def _loop(self) -> None:

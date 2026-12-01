@@ -155,9 +155,12 @@ def providers(device: Device) -> list[str]:
     return [p for p in ("CoreMLExecutionProvider", "CPUExecutionProvider") if p in available]
 
 
-def open_session(path: Path, device: Device = "auto") -> ort.InferenceSession:
+def open_session(path: Path, device: Device = "auto", threads: int | None = None) -> ort.InferenceSession:
+    """`threads`: CPU threads for this session (None: ONNX Runtime's default, all cores)."""
     opts = ort.SessionOptions()
     opts.log_severity_level = 3
+    if threads:
+        opts.intra_op_num_threads = threads
     return ort.InferenceSession(str(path), sess_options=opts, providers=providers(device))
 
 

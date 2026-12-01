@@ -3,258 +3,390 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DualCam Cube</title>
+<title>DualCam Solves</title>
 <script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
-    --accent: #2f6fdf; --accent-soft: #e6eefc; --good: #1f8a4c; --warn: #b5671b;
-    --stage-cross: #8e5bd0; --stage-f2l: #2f6fdf; --stage-oll: #d9a400; --stage-pll: #1f8a4c;
+    --accent: #2f6fdf; --accent-soft: #e6eefc; --good: #1f8a4c; --warn: #b5671b; --warn-soft: #fbefe0;
+    --cross: #8e5bd0; --f2l: #2f6fdf; --oll: #d9a400; --pll: #1f8a4c;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151517; --panel: #1f1f22; --ink: #f2f2f4; --muted: #9a9aa2; --line: #303035;
-            --accent: #6f9ef0; --accent-soft: #24304a; --good: #4fc27f; --warn: #e3a05a; }
+            --accent: #6f9ef0; --accent-soft: #24304a; --good: #4fc27f; --warn: #e3a05a; --warn-soft: #3a2a19; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; }
-  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-  header span { color: var(--muted); }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
   header nav a { color: var(--muted); text-decoration: none; margin-right: 14px; }
   header nav a.on { color: var(--ink); font-weight: 600; }
-  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 4px 0 6px; }
-  .bar div { display: flex; cursor: pointer; min-width: 3px; }
-  .bar div span { height: 100%; }
-  .bar div span.rec { opacity: .38; }
-  .bar div:hover { filter: brightness(1.12); }
-  .pbar { height: 8px; background: var(--line); border-radius: 4px; margin: 10px auto 4px; max-width: 420px; overflow: hidden; }
-  .pbar span { display: block; height: 100%; background: var(--accent); transition: width .6s; width: 0; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
-  main { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 50px); }
-  nav { border-right: 1px solid var(--line); overflow-y: auto; }
-  nav button { display: block; width: 100%; text-align: left; padding: 10px 16px; border: 0;
-               border-bottom: 1px solid var(--line); background: none; color: inherit; cursor: pointer; font: inherit; }
-  nav button:hover { background: var(--accent-soft); }
-  nav button.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
-  nav .when { font-weight: 600; }
-  nav .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  section { padding: 18px 22px; overflow: auto; }
+  header .keys { margin-left: auto; color: var(--muted); font-size: 12px; }
+  kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: var(--panel); }
+  main { display: grid; grid-template-columns: 230px 1fr; min-height: calc(100vh - 49px); }
+  nav#list { border-right: 1px solid var(--line); overflow-y: auto; max-height: calc(100vh - 49px); }
+  nav#list button { display: block; width: 100%; text-align: left; padding: 9px 14px; border: 0;
+    border-bottom: 1px solid var(--line); background: none; color: inherit; cursor: pointer; font: inherit; }
+  nav#list button:hover { background: var(--accent-soft); }
+  nav#list button.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+  nav#list .when { font-weight: 600; }
+  nav#list .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  section { padding: 16px 20px 40px; min-width: 0; }
   .empty { color: var(--muted); padding: 40px; text-align: center; }
-  .stage-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
-  video { width: 100%; border-radius: 6px; background: #000; display: block; }
-  twisty-player { width: 100%; height: 260px; }
-  .controls { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
-  .controls button { border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px;
-                     padding: 5px 12px; cursor: pointer; font: inherit; }
-  .controls input[type=range] { flex: 1; min-width: 160px; }
-  .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 90px; text-align: right; }
-  .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .stats { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .stats { display: flex; gap: 26px; flex-wrap: wrap; margin-bottom: 14px; align-items: flex-end; }
   .stats div span { display: block; color: var(--muted); font-size: 12px; }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  td.num, th.num { text-align: right; }
-  tr.stage { cursor: pointer; }
-  tr.stage:hover td { background: var(--accent-soft); }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-  .moves { display: flex; flex-wrap: wrap; gap: 3px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .mid { font-size: 17px; font-weight: 600; }
+  /* player */
+  .player { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 12px; }
+  .videos { position: relative; }
+  .videos video { width: 100%; display: block; border-radius: 8px; background: #000; }
+  .videos .pip { position: absolute; right: 10px; bottom: 10px; width: 34%; border: 2px solid var(--panel);
+                 border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+  .videos.side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .videos.side .pip { position: static; width: 100%; border: 0; box-shadow: none; }
+  .videos.mac .pip { display: none; }
+  .cubebox { display: flex; flex-direction: column; }
+  .steptitle { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; min-height: 26px; }
+  .steptitle .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+  .steptitle .sub { color: var(--muted); font-weight: 500; font-size: 13px; }
+  twisty-player { width: 100%; height: 300px; }
+  .now { font: 600 20px ui-monospace, "SF Mono", Menlo, monospace; text-align: center; min-height: 30px;
+         white-space: nowrap; overflow: hidden; }
+  .now .past { color: var(--muted); font-weight: 500; }
+  .now .cur { color: var(--accent); }
+  .now .next { color: var(--line); }
+  /* timeline and controls */
+  .timeline { position: relative; height: 34px; margin: 14px 0 6px; cursor: pointer; user-select: none; }
+  .timeline .seg { position: absolute; top: 6px; height: 22px; display: flex; overflow: hidden; border-radius: 3px; }
+  .timeline .seg span { height: 100%; }
+  .timeline .seg .rec { opacity: .35; }
+  .timeline .seg.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .timeline .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); pointer-events: none; }
+  .timeline .head::before { content: ""; position: absolute; top: -2px; left: -5px; border: 6px solid transparent;
+                            border-top-color: var(--ink); }
+  .tlabels { position: relative; height: 16px; font-size: 11px; color: var(--muted); }
+  .tlabels span { position: absolute; transform: translateX(2px); white-space: nowrap; }
+  .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0 14px; }
+  .controls button, .controls select { border: 1px solid var(--line); background: var(--panel); color: inherit;
+    border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; min-width: 34px; }
+  .controls button:hover { border-color: var(--accent); }
+  .controls button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .controls .play { min-width: 70px; font-weight: 600; }
+  .controls .time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+  /* steps */
+  .steps { display: grid; gap: 6px; }
+  .step { display: grid; grid-template-columns: 210px 1fr; gap: 12px; padding: 9px 11px; border-radius: 8px;
+          border: 1px solid var(--line); background: var(--panel); }
+  .step.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .step .head { cursor: pointer; }
+  .step .name { font-weight: 650; display: flex; align-items: center; gap: 7px; }
+  .step .name .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .step .nums { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .step .mvs { display: flex; flex-wrap: wrap; gap: 2px 3px; align-content: flex-start;
+               font: 14px ui-monospace, "SF Mono", Menlo, monospace; }
   .mv { padding: 1px 5px; border-radius: 4px; cursor: pointer; }
   .mv:hover { background: var(--accent-soft); }
   .mv.rot { color: var(--muted); font-style: italic; }
-  .mv.done { opacity: 0.45; }
-  .mv.now { background: var(--accent); color: #fff; opacity: 1; }
-  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
-  .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--accent-soft); }
+  .mv.done { opacity: .5; }
+  .mv.cur { background: var(--accent); color: #fff; opacity: 1; }
+  .pause { color: var(--warn); font-size: 11px; align-self: center; padding: 0 2px; }
+  /* coach */
+  .grid2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; margin-top: 14px; }
+  .tip { padding: 8px 0; border-top: 1px solid var(--line); }
+  .tip:first-of-type { border-top: 0; }
+  .tip .area { font-weight: 650; }
+  .tip .save { float: right; font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 10px;
+               padding: 0 8px; font-variant-numeric: tabular-nums; }
+  .tip .drill { color: var(--muted); font-size: 13px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+  .kv span { color: var(--muted); }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
   .warn { color: var(--warn); }
-  @media (max-width: 1100px) { .stage-row { grid-template-columns: 1fr 1fr; } .stage-row .cube { grid-column: span 2; } }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } nav { max-height: 180px; border-right: 0; }
-                               .stage-row { grid-template-columns: 1fr; } .stage-row .cube { grid-column: auto; } }
+  .pbar { height: 8px; background: var(--line); border-radius: 4px; margin: 10px auto 4px; max-width: 420px; overflow: hidden; }
+  .pbar span { display: block; height: 100%; background: var(--accent); transition: width .6s; width: 0; }
+  @media (max-width: 1050px) { .player, .grid2 { grid-template-columns: 1fr; } .step { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } nav#list { max-height: 170px; border-right: 0; } }
 </style>
 </head>
 <body>
-<header><h1>DualCam Cube</h1><nav><a href="/">Timer</a><a href="/solves" class="on">Solves</a></nav>
-  <span>solves reconstructed from two cameras</span></header>
+<header><h1>DualCam Cube</h1><nav><a href="/">Timer</a><a href="/solves" class="on">Solves</a><a href="/analyse">Analyse</a></nav>
+  <span class="keys"><kbd>space</kbd> play · <kbd>←</kbd><kbd>→</kbd> move · <kbd>↑</kbd><kbd>↓</kbd> step · <kbd>L</kbd> loop step</span></header>
 <main>
   <nav id="list"></nav>
-  <section id="view"><div class="empty">Pick a session on the left.</div></section>
+  <section id="view"><div class="empty">Pick a solve on the left.</div></section>
 </main>
 <script>
-const STAGE_COLOUR = n => n === "cross" ? "var(--stage-cross)" : n.startsWith("F2L") ? "var(--stage-f2l)"
-  : n === "OLL" ? "var(--stage-oll)" : "var(--stage-pll)";
+const COL = n => n === "cross" ? "var(--cross)" : n.startsWith("F2L") ? "var(--f2l)" : n === "OLL" ? "var(--oll)" : "var(--pll)";
 const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const $ = id => document.getElementById(id);
 
 async function loadList() {
   const sessions = await (await fetch("/api/sessions")).json();
-  let nav = document.getElementById("list");
-  if (!sessions.length) { nav.innerHTML = '<div class="empty">No sessions yet. Record one with dualcam record.</div>'; return; }
+  const nav = $("list");
+  if (!sessions.length) { nav.innerHTML = '<div class="empty">No solves yet: time one on the Timer page.</div>'; return; }
   nav.innerHTML = sessions.map(s => {
     const when = s.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2 $4:$5");
-    const what = s.decoded && s.solve_ms != null ? `${fmt(s.solve_ms)} · ${s.moves ?? "?"} moves${s.pll ? " · " + esc(s.pll) : ""}`
-      : s.decoded ? "decoded, solve not followed" : s.read ? "read, not decoded" : "recorded";
+    const t = s.timer_ms != null ? (s.penalty === "DNF" ? "DNF" : fmt(s.timer_ms + (s.penalty === "+2" ? 2000 : 0))) : s.solve_ms != null ? fmt(s.solve_ms) : null;
+    const what = t ? `${t}${s.moves ? " · " + s.moves + " moves" : ""}${s.pll ? " · " + esc(s.pll) : ""}`
+      : s.decoded ? "not followed" : s.read ? "read, not decoded" : "recorded";
     return `<button data-id="${esc(s.id)}"><div class="when">${when}</div><div class="meta">${what}</div></button>`;
   }).join("");
   nav.querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", `#${b.dataset.id}`); show(b.dataset.id); });
   const wanted = sessions.find(s => s.id === location.hash.slice(1));
-  const first = wanted || sessions.find(s => s.decoded) || sessions[0];
-  show(first.id);
+  show((wanted || sessions.find(s => s.solve_ms != null) || sessions[0]).id);
 }
 
-let state = null;
+// ---- the player's state
+let P = null;   // {data, a, ts0, ts1, events, stages, details, t0, t1, loop, speed, cur}
 
 async function show(id) {
-  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.id === id));
+  document.querySelectorAll("nav#list button").forEach(b => b.classList.toggle("active", b.dataset.id === id));
   const data = await (await fetch(`/api/sessions/${id}`)).json();
-  const view = document.getElementById("view");
   const d = data.decode, a = d && d.analysis;
   const vid = c => `/api/sessions/${id}/video/cam${c}.mp4`;
-  view.innerHTML = `
+  const sm = data.summary;
+  const time = sm.timer_ms != null ? (sm.penalty === "DNF" ? "DNF" : fmt(sm.timer_ms + (sm.penalty === "+2" ? 2000 : 0)) + (sm.penalty === "+2" ? "+" : "")) : a ? fmt(a.cfop.total_ms) : "–";
+  const labels = (a && a.step_labels) || {};
+  $("view").innerHTML = !a ? notReady(id, d) : `
     <div class="stats">
-      <div><span>${data.summary.timer_ms != null ? "Time" : "Solve"}</span><div class="big">${data.summary.timer_ms != null
-        ? (data.summary.penalty === "DNF" ? "DNF" : fmt(data.summary.timer_ms + (data.summary.penalty === "+2" ? 2000 : 0)) + (data.summary.penalty === "+2" ? "+" : ""))
-        : a ? fmt(a.cfop.total_ms) : "–"}</div></div>
-      <div><span>Moves</span><div class="big">${a ? a.cfop.moves : "–"}</div></div>
-      <div><span>TPS</span><div class="big">${a && a.cfop.total_ms ? (a.cfop.moves / a.cfop.total_ms * 1000).toFixed(2) : "–"}</div></div>
-      <div><span>Cross</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.cfop.cross_colour) : "–"}</div></div>
-      <div><span>OLL</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.oll_case ?? "?") : "–"}</div></div>
-      <div><span>PLL</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.pll_case ?? "?") : "–"}</div></div>
+      <div><span>${sm.timer_ms != null ? "Time" : "Solve"}</span><div class="big">${time}</div></div>
+      <div><span>Moves</span><div class="big">${a.cfop.moves}</div></div>
+      <div><span>TPS</span><div class="big">${(a.cfop.moves / a.cfop.total_ms * 1000).toFixed(2)}</div></div>
+      <div><span>Cross</span><div class="mid">${esc(labels.cross && labels.cross !== "cross" ? labels.cross : a.cfop.cross_colour)}</div></div>
+      <div><span>OLL</span><div class="mid">${esc(labels.OLL && labels.OLL.includes("skip") ? "skip" : a.oll_case ?? "?")}</div></div>
+      <div><span>PLL</span><div class="mid">${esc(labels.PLL && labels.PLL.includes("skip") ? "skip" : a.pll_case ?? "?")}</div></div>
     </div>
-    <div class="stage-row">
-      <div class="card"><h2>Mac camera</h2><video id="v0" src="${vid(0)}" muted playsinline preload="auto"></video></div>
-      <div class="card"><h2>iPhone</h2><video id="v1" src="${vid(1)}" muted playsinline preload="auto"></video></div>
-      <div class="card cube"><h2>Replay</h2><twisty-player id="cube" control-panel="none" background="none"
-        hint-facelets="none" experimental-setup-anchor="start"></twisty-player></div>
+    <div class="player">
+      <div class="videos" id="videos">
+        <video id="v0" src="${vid(0)}" muted playsinline preload="auto"></video>
+        <video id="v1" class="pip" src="${vid(1)}" muted playsinline preload="auto"></video>
+      </div>
+      <div class="card cubebox">
+        <div class="steptitle"><span class="dot" id="sdot"></span><span id="stitle"></span><span class="sub" id="ssub"></span></div>
+        <twisty-player id="cube" control-panel="none" background="none" hint-facelets="none"></twisty-player>
+        <div class="now" id="now"></div>
+      </div>
     </div>
+    <div class="timeline" id="tl"></div>
+    <div class="tlabels" id="tll"></div>
     <div class="controls">
-      <button id="play">Play</button><button id="slow">½×</button>
-      <input id="seek" type="range" min="0" max="1000" value="0"><span class="time" id="clock">0.00 s</span>
+      <button id="bPrevStep" title="Previous step (↑)">⏮</button>
+      <button id="bPrev" title="Previous move (←)">◀</button>
+      <button id="bPlay" class="play" title="Play / pause (space)">Play</button>
+      <button id="bNext" title="Next move (→)">▶</button>
+      <button id="bNextStep" title="Next step (↓)">⏭</button>
+      <select id="speed" title="Speed"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select>
+      <button id="bLoop" title="Loop the current step (L)">Loop step</button>
+      <select id="cams" title="Cameras"><option value="pip">Mac + iPhone inset</option><option value="side">Side by side</option><option value="mac">Mac only</option></select>
+      <span class="time" id="clock"></span>
     </div>
-    ${a ? `<div class="card"><h2>Moves</h2><div class="moves" id="moves"></div>
-      <div class="note">Click a move to jump there. Rotations in grey; wide moves and slices come from the cube's orientation in the videos.</div></div>
-      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><div class="bar" id="bar"></div>
-        <div class="legend">Each stage's width is its time; the paler part is recognition (the pause before its first move). Click a stage to jump there.</div>
-        <table id="stages"></table></div>
-      ${a.cross ? `<div class="card" style="margin-top:12px"><h2>Cross</h2>
-        <div>Yours: <b>${a.cross.your_moves}</b> moves · shortest ${esc(a.cross.colour)} cross: <b>${a.cross.optimal_moves}</b>
-          <span class="badge" style="font-family:ui-monospace,Menlo,monospace">${esc(a.cross.optimal)}</span></div>
-        <div class="note">Shortest cross by colour: ${Object.entries(a.cross.by_colour).map(([c, n]) =>
-          `${esc(c)} ${n}`).join(" · ")}. Written in the hold you started the solve in.</div></div>` : ""}`
-      : `<div class="card empty">${d ? "The solve could not be followed from start to end in this session."
-          : `Not reconstructed yet. <button id="process">Process this solve</button>
-             <div class="pbar" id="pbar" hidden><span></span></div>
-             <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`}
-    ${d ? `<div class="note">Scramble: ${esc(data.meta.scramble)} · hold ${esc(d.hold || "white top, green front")}
-      ${d.parts.map(p => ` · ${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join("")}</div>` : ""}
-  `;
-  const pb = document.getElementById("process");
-  if (pb) pb.onclick = async () => {
+    <div class="steps" id="steps"></div>
+    <div class="grid2">
+      <div class="card"><h2>Coach: what to work on</h2><div id="tips"></div></div>
+      <div class="card"><h2>This solve</h2><div class="kv" id="kv"></div></div>
+    </div>
+    <div class="note">Scramble ${esc(data.meta.scramble)} · held ${esc(d.hold || "white top, green front")} to scramble ·
+      ${d.parts.map(p => `${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of the stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join(" · ")}
+      ${d.scramble_as_written === false ? ` · <span class="warn">the scramble was not done exactly as written (${d.scramble_differences} stickers differ): the solve starts from the cube as it was</span>` : ""}</div>`;
+  if (!a) return processButton(id);
+  const stages = a.cfop.stages;
+  const details = a.stage_details || [];
+  const first = stages[0], last = stages[stages.length - 1];
+  P = { data, a, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a.events, stages, details,
+        t0: first.start_ms - first.recognition_ms - 400, t1: last.end_ms + 600, loop: false, speed: 1, cur: -1, shown: -2 };
+  await customElements.whenDefined("twisty-player");
+  $("cube").experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection}`;
+  buildTimeline(); buildSteps(); buildCoach(a); wire();
+  seekTo(P.t0);
+}
+
+function notReady(id, d) {
+  return `<div class="card empty">${d ? "This solve could not be followed from start to end." :
+    `Not reconstructed yet. <button id="process">Process this solve</button>
+     <div class="pbar" id="pbar" hidden><span></span></div>
+     <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`;
+}
+async function processButton(id) {
+  const pb = $("process");
+  if (!pb) return;
+  const go = async () => {
     const r = await fetch(`/api/sessions/${id}/process`, {method: "POST"});
-    if (!r.ok) { document.getElementById("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
-    pb.disabled = true;
-    const bar = document.getElementById("pbar");
-    bar.hidden = false;
+    if (!r.ok) { $("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
+    pb.disabled = true; $("pbar").hidden = false;
     const poll = setInterval(async () => {
       const s = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
       const p = s && s.progress;
-      if (p) bar.firstElementChild.style.width = `${p.fraction * 100}%`;
-      document.getElementById("procNote").textContent = !s || !s.job ? "Queued…"
-        : p ? `${s.job === "reading" ? "Reading the videos" : s.job === "decoding" ? "Finding the moves" : s.job} · ${Math.round(p.fraction * 100)}%${p.detail ? " · " + p.detail : ""}`
-        : `${s.job}…`;
+      if (p) $("pbar").firstElementChild.style.width = `${p.fraction * 100}%`;
+      $("procNote").textContent = !s || !s.job ? "Queued…" : p ? `${s.job === "reading" ? "Reading the videos" : "Finding the moves"} · ${Math.round(p.fraction * 100)}%` : `${s.job}…`;
       if (s && (s.job === "done" || s.job === "failed")) { clearInterval(poll); show(id); }
-    }, 3000);
+    }, 2500);
   };
-  if (pb) {  // already queued or being processed (a timed solve): show its progress straight away
-    const mine = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
-    if (mine && ["queued", "reading", "decoding"].includes(mine.job)) pb.onclick();
-  }
-  state = { data, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a ? a.events : [], speed: 1 };
-  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
-  const cube = document.getElementById("cube");
-  // Set nothing on the player before cubing.js defines it: a property set too early hides the real setter
-  await customElements.whenDefined("twisty-player");
-  if (d && d.replay) {
-    cube.experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection}`;
-  }
-  if (a) {
-    document.getElementById("moves").innerHTML = state.events.map((e, i) =>
-      `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-i="${i}" title="${fmt(e.t)}">${esc(e.token)}</span>`).join("");
-    document.querySelectorAll(".mv").forEach(m => m.onclick = () => seekTo(state.events[+m.dataset.i].t - 150));
-    const rows = a.cfop.stages.map((s, i) => `<tr class="stage" data-i="${i}" title="Jump to the start of ${esc(s.name)}"><td><span class="dot" style="background:${STAGE_COLOUR(s.name)}"></span>${esc(s.name)}</td>
-      <td class="num">${fmt(s.time_ms)}</td><td class="num">${fmt(s.recognition_ms)}</td><td class="num">${s.moves.length}</td>
-      <td class="num">${s.tps ? s.tps.toFixed(2) : "–"}</td></tr>`).join("");
-    document.getElementById("stages").innerHTML = `<tr><th>Stage</th><th class="num">Time</th><th class="num">Recognition</th>
-      <th class="num">Moves</th><th class="num">TPS</th></tr>${rows}`;
-    const total = a.cfop.stages.reduce((t, x) => t + x.time_ms, 0) || 1;
-    document.getElementById("bar").innerHTML = a.cfop.stages.map((x, i) => x.time_ms <= 0 ? "" :
-      `<div data-i="${i}" title="${esc(x.name)}: ${fmt(x.time_ms)} (recognition ${fmt(x.recognition_ms)})" style="width:${x.time_ms / total * 100}%">
-        <span class="rec" style="width:${x.recognition_ms / x.time_ms * 100}%;background:${STAGE_COLOUR(x.name)}"></span>
-        <span style="flex:1;background:${STAGE_COLOUR(x.name)}"></span></div>`).join("");
-    document.querySelectorAll(".bar div").forEach(d => d.onclick = () => {
-      const x = a.cfop.stages[+d.dataset.i];
-      seekTo(x.start_ms - x.recognition_ms - 100);
-    });
-    // A stage starts where the one before ended (its recognition included)
-    document.querySelectorAll("tr.stage").forEach(tr => tr.onclick = () => {
-      const s = a.cfop.stages[+tr.dataset.i];
-      seekTo(s.start_ms - s.recognition_ms - 100);
-    });
-  }
-  const end = state.ts0.length ? state.ts0[state.ts0.length - 1] : 0;
-  const seek = document.getElementById("seek");
-  seek.max = Math.round(end);
-  seek.oninput = () => seekTo(+seek.value);
-  document.getElementById("play").onclick = () => {
-    if (v0.paused) { v0.playbackRate = v1.playbackRate = state.speed; v0.play(); v1.play(); } else { v0.pause(); v1.pause(); }
-  };
-  document.getElementById("slow").onclick = e => {
-    state.speed = state.speed === 1 ? 0.5 : state.speed === 0.5 ? 0.25 : 1;
-    e.target.textContent = state.speed === 1 ? "½×" : state.speed === 0.5 ? "¼×" : "1×";
-    v0.playbackRate = v1.playbackRate = state.speed;
-  };
-  v0.onplay = () => document.getElementById("play").textContent = "Pause";
-  v0.onpause = () => document.getElementById("play").textContent = "Play";
-  v0.ontimeupdate = tick;
-  tick();
+  pb.onclick = go;
+  const mine = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
+  if (mine && ["queued", "reading", "decoding"].includes(mine.job)) go();
 }
 
-// Session time (ms) of a video position, and back: frame k of the video is row k of its timestamps
-const frameOf = (video, ts) => Math.min(ts.length - 1, Math.max(0, Math.floor(video.currentTime * 30)));
-function timeOf(video, ts) { return ts.length ? ts[frameOf(video, ts)] : 0; }
-function videoTimeAt(ts, t) {
+// ---- timeline: the steps as a scrubber
+const pos = t => (t - P.t0) / (P.t1 - P.t0) * 100;
+function buildTimeline() {
+  const tl = $("tl");
+  tl.innerHTML = P.stages.map((s, i) => {
+    const a = s.start_ms - s.recognition_ms, b = Math.max(s.end_ms, a + 1);
+    const recPct = s.recognition_ms / Math.max(1, b - a) * 100;
+    return `<div class="seg" data-i="${i}" title="${esc(P.details[i]?.title || s.name)} · ${fmt(s.time_ms)}" style="left:${pos(a)}%;width:${pos(b) - pos(a)}%">
+      <span class="rec" style="width:${recPct}%;background:${COL(s.name)}"></span><span style="flex:1;background:${COL(s.name)}"></span></div>`;
+  }).join("") + '<div class="head" id="head"></div>';
+  $("tll").innerHTML = P.stages.map(s => s.moves.length ? `<span style="left:${pos(s.start_ms - s.recognition_ms)}%">${esc(s.name === "cross" ? "Cross" : s.name.replace("F2L ", "P"))}</span>` : "").join("");
+  const seekAt = e => { const r = tl.getBoundingClientRect(); seekTo(P.t0 + (e.clientX - r.left) / r.width * (P.t1 - P.t0)); };
+  let drag = false;
+  tl.onmousedown = e => { drag = true; seekAt(e); };
+  window.onmousemove = e => { if (drag) seekAt(e); };
+  window.onmouseup = () => { drag = false; };
+}
+
+// ---- the steps with their moves
+function eventsOf(i) {
+  const s = P.stages[i], prev = i ? P.stages[i - 1].end_ms : -Infinity;
+  return P.events.map((e, k) => ({...e, k})).filter(e => e.t > prev && e.t <= s.end_ms + 1);
+}
+function buildSteps() {
+  const labels = P.a.step_labels || {};
+  const pauses = P.a.pauses || [];
+  $("steps").innerHTML = P.stages.map((s, i) => {
+    const evs = eventsOf(i);
+    const label = labels[s.name] && labels[s.name] !== s.name ? labels[s.name] : "";
+    const caseName = s.name === "OLL" ? P.a.oll_case : s.name === "PLL" ? P.a.pll_case : "";
+    const chips = evs.map((e, j) => {
+      const gap = j && pauses.find(p => Math.abs(p.end - e.t) < 1);
+      return (gap ? `<span class="pause" title="paused ${fmt(gap.ms)}">⏸ ${(gap.ms / 1000).toFixed(1)}</span>` : "")
+        + `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-k="${e.k}">${esc(e.token)}</span>`;
+    }).join("");
+    return `<div class="step" id="step${i}"><div class="head" data-i="${i}">
+        <div class="name"><span class="dot" style="background:${COL(s.name)}"></span>${esc(P.details[i]?.title || s.name)}</div>
+        <div class="nums">${[label, caseName].filter(Boolean).map(esc).join(" · ")}${label || caseName ? "<br>" : ""}${fmt(s.time_ms)} · look ${fmt(s.recognition_ms)} · ${s.moves.length} moves${s.tps ? " · " + s.tps.toFixed(1) + " tps" : ""}</div></div>
+      <div class="mvs">${chips || '<span class="note">nothing to do (skip)</span>'}</div></div>`;
+  }).join("");
+  document.querySelectorAll(".step .head").forEach(h => h.onclick = () => gotoStep(+h.dataset.i));
+  document.querySelectorAll(".mv").forEach(m => m.onclick = () => seekTo(P.events[+m.dataset.k].t + 1));
+}
+
+function buildCoach(a) {
+  const c = a.coach;
+  if (!c) { $("tips").innerHTML = '<div class="note">No coaching for this solve.</div>'; return; }
+  $("tips").innerHTML = c.tips.length ? c.tips.map(t => `<div class="tip"><span class="save">~${(t.saves_ms / 1000).toFixed(1)} s</span>
+      <div class="area">${esc(t.area)}</div><div>${esc(t.text)}</div><div class="drill">${esc(t.drill)}</div></div>`).join("")
+    : '<div class="note">Nothing stands out in this solve.</div>';
+  const m = c.metrics, x = a.cross || {};
+  $("kv").innerHTML = [
+    ["Turning speed", `${m.execution_tps.toFixed(2)} tps while turning (${m.tps.toFixed(2)} overall)`],
+    ["Pauses", `${m.pauses} (${fmt(m.paused_ms)}) · without them: ${fmt(m.no_pause_ms)}`],
+    ["Cross", x.your_moves != null ? `${x.your_moves} moves · shortest ${x.optimal_moves}: ${esc(x.optimal)}` : "–"],
+    ["F2L", `${m.f2l_moves} moves in ${fmt(m.f2l_ms)}`],
+    ["Rotations", m.rotations],
+  ].map(([k, v]) => `<span>${k}</span><div>${v}</div>`).join("");
+}
+
+// ---- playback
+function wire() {
+  const v0 = $("v0"), v1 = $("v1");
+  $("bPlay").onclick = toggle;
+  $("bPrev").onclick = () => stepMove(-1);
+  $("bNext").onclick = () => stepMove(1);
+  $("bPrevStep").onclick = () => gotoStep(Math.max(0, P.cur - (timeNow() > stepStart(P.cur) + 400 ? 0 : 1)));
+  $("bNextStep").onclick = () => gotoStep(Math.min(P.stages.length - 1, P.cur + 1));
+  $("speed").onchange = e => { P.speed = +e.target.value; v0.playbackRate = v1.playbackRate = P.speed; };
+  $("bLoop").onclick = () => { P.loop = !P.loop; $("bLoop").classList.toggle("on", P.loop); };
+  $("cams").onchange = e => { $("videos").className = "videos" + (e.target.value === "pip" ? "" : " " + e.target.value); };
+  v0.onplay = () => $("bPlay").textContent = "Pause";
+  v0.onpause = () => $("bPlay").textContent = "Play";
+  v0.ontimeupdate = tick;
+}
+window.onkeydown = e => {
+  if (!P || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepMove(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepMove(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); $("bPrevStep").onclick(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); $("bNextStep").onclick(); }
+  else if (e.key.toLowerCase() === "l") $("bLoop").onclick();
+};
+function toggle() {
+  const v0 = $("v0"), v1 = $("v1");
+  if (v0.paused) { if (timeNow() >= P.t1 - 50) seekTo(P.t0); v0.playbackRate = v1.playbackRate = P.speed; v0.play(); v1.play(); }
+  else { v0.pause(); v1.pause(); }
+}
+const stepStart = i => P.stages[i].start_ms - P.stages[i].recognition_ms;
+function gotoStep(i) { if (i >= 0) seekTo(stepStart(i) - 150); }
+function stepMove(dir) {
+  const v0 = $("v0"), v1 = $("v1");
+  v0.pause(); v1.pause();
+  const t = timeNow();
+  const turns = P.events;
+  if (dir > 0) { const n = turns.find(e => e.t > t + 1); if (n) seekTo(n.t + 1); }
+  else { const done = turns.filter(e => e.t <= t + 1); seekTo(done.length >= 2 ? done[done.length - 2].t + 1 : P.t0); }
+}
+
+// Session time ↔ video position: frame k of a video is row k of its timestamps
+const frameAt = (v, ts) => Math.min(ts.length - 1, Math.max(0, Math.floor(v.currentTime * 30)));
+const timeNow = () => P.ts0.length ? P.ts0[frameAt($("v0"), P.ts0)] : 0;
+function videoTime(ts, t) {
   let lo = 0, hi = ts.length - 1;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] < t) lo = mid + 1; else hi = mid; }
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < t) lo = m + 1; else hi = m; }
   return (lo + 0.5) / 30;
 }
-
 function seekTo(t) {
-  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
-  v0.currentTime = videoTimeAt(state.ts0, t);
-  v1.currentTime = videoTimeAt(state.ts1, t);
+  $("v0").currentTime = videoTime(P.ts0, t);
+  $("v1").currentTime = videoTime(P.ts1, t);
+  P.forced = t;  // the video seeks asynchronously: show this time until it has
   tick();
 }
 
-let lastShown = -2;
 function tick() {
-  if (!state) return;
-  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
-  const t = timeOf(v0, state.ts0);
-  // keep the iPhone video on the Mac's clock
-  const want = videoTimeAt(state.ts1, t);
-  if (v1 && Math.abs(v1.currentTime - want) > 0.08) v1.currentTime = want;
-  document.getElementById("clock").textContent = fmt(t);
-  document.getElementById("seek").value = Math.round(t);
-  const done = state.events.filter(e => e.t <= t).length;
-  if (done !== lastShown) {
-    lastShown = done;
-    const cube = document.getElementById("cube");
-    if (cube) { cube.alg = state.events.slice(0, done).map(e => e.token).join(" "); cube.timestamp = "end"; }
-    document.querySelectorAll(".mv").forEach((m, i) => {
-      m.classList.toggle("done", i < done - 1); m.classList.toggle("now", i === done - 1);
+  if (!P) return;
+  const v0 = $("v0"), v1 = $("v1");
+  let t = P.forced != null ? P.forced : timeNow();
+  if (P.forced != null && (!v0.seeking)) P.forced = null;
+  if (!v0.paused) {
+    const want = videoTime(P.ts1, t);
+    if (Math.abs(v1.currentTime - want) > 0.08) v1.currentTime = want;
+    if (P.loop && P.cur >= 0 && t > P.stages[P.cur].end_ms + 300) { gotoStep(P.cur); t = stepStart(P.cur) - 150; }
+    if (t >= P.t1) { v0.pause(); v1.pause(); }
+  }
+  $("head").style.left = `${Math.max(0, Math.min(100, pos(t)))}%`;
+  $("clock").textContent = `${fmt(Math.max(0, t - (P.stages[0].start_ms - P.stages[0].recognition_ms)))} / ${fmt(P.t1 - 600 - (P.stages[0].start_ms - P.stages[0].recognition_ms))}`;
+  // current step: the one whose span (its look included) holds t
+  let cur = P.stages.findIndex((s, i) => t <= s.end_ms + 1 && t > (i ? P.stages[i - 1].end_ms : -Infinity));
+  if (cur < 0) cur = t > P.stages[P.stages.length - 1].end_ms ? P.stages.length - 1 : 0;
+  const done = P.events.filter(e => e.t <= t + 1).length;
+  if (cur !== P.cur) {
+    P.cur = cur;
+    const s = P.stages[cur], det = P.details[cur] || {};
+    $("sdot").style.background = COL(s.name);
+    $("stitle").textContent = det.title || s.name;
+    const caseName = s.name === "OLL" ? P.a.oll_case : s.name === "PLL" ? P.a.pll_case : "";
+    $("ssub").textContent = caseName ? `· ${caseName}` : "";
+    if (det.mask) $("cube").experimentalStickeringMaskOrbits = det.mask;
+    document.querySelectorAll(".step").forEach((el, i) => el.classList.toggle("cur", i === cur));
+    document.querySelectorAll(".timeline .seg").forEach((el, i) => el.classList.toggle("cur", i === cur));
+  }
+  if (done !== P.shown) {
+    P.shown = done;
+    const cube = $("cube");
+    cube.alg = P.events.slice(0, done).map(e => e.token).join(" ");
+    cube.timestamp = "end";
+    document.querySelectorAll(".mv").forEach(m => {
+      const k = +m.dataset.k;
+      m.classList.toggle("done", k < done - 1); m.classList.toggle("cur", k === done - 1);
     });
+    // the current step's moves, the one just made highlighted
+    const evs = eventsOf(cur);
+    $("now").innerHTML = evs.map(e => `<span class="${e.k < done - 1 ? "past" : e.k === done - 1 ? "cur" : "next"}">${esc(e.token)}</span>`).join(" ");
   }
   if (!v0.paused) requestAnimationFrame(tick);
 }

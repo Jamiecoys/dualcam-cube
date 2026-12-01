@@ -134,6 +134,7 @@ def decode_session(
     hold: str | None = None,
     includes_scramble: bool | None = None,
     progress=print,
+    scramble_part: bool = True,
 ) -> dict:
     """Decode a session; returns (and the caller may save) the parts and how they were found."""
     o = o or Options()
@@ -195,6 +196,8 @@ def decode_session(
     else:
         segs = [("solve", w_state, SOLVED, 0.0, end_t + 1, None)]
         split = 0.0
+    from concurrent.futures import ProcessPoolExecutor
+
     from dualcam.progress import READ_SHARE, Progress
 
     bar = Progress(session, "decoding", READ_SHARE, 1.0)
@@ -221,16 +224,38 @@ def decode_session(
         a_solve = best[1]
     else:
         a_solve = None
-    for (name, a, b, lo, hi, expected), size in zip(segs, sizes, strict=True):
+    # The scramble part is only for measuring accuracy: skipped on request (the app), else decoded in its own process
+    # while this one decodes the solve
+    pool, pending = None, {}
+    if not scramble_part:
+        keep = [(seg, size) for seg, size in zip(segs, sizes, strict=True) if seg[0] != "scramble"]
+        segs, sizes = [k[0] for k in keep], [k[1] for k in keep]
+        total = sum(sizes) or 1
+    elif len(segs) == 2 and segs[0][0] == "scramble":
+        name0, a0, b0, lo0, hi0, _ = segs[0]
+        pool = ProcessPoolExecutor(max_workers=1)
+        pending["scramble"] = pool.submit(decode, a0, b0, [r for r in readings if lo0 <= r.start < hi0], o)
+        total = sizes[1] or 1
+        sizes = [0, sizes[1]]
+    # Parts decoded elsewhere are collected last (the solve meanwhile), then put back in recording order
+    order = sorted(range(len(segs)), key=lambda i: segs[i][0] in pending)
+    found: dict[int, dict] = {}
+    for i in order:
+        (name, a, b, lo, hi, expected), size = segs[i], sizes[i]
         part_readings: list[Reading] = [r for r in readings if lo <= r.start < hi]
 
         def on_progress(f: float, before=done_before, size=size, name=name) -> None:
             bar.update((before + f * size) / total, f"{name}: {f:.0%}")
 
-        res = a_solve if (name == "solve" and a_solve is not None) else decode(a, b, part_readings, o, on_progress)
+        if name in pending:
+            res = pending[name].result()
+        elif name == "solve" and a_solve is not None:
+            res = a_solve
+        else:
+            res = decode(a, b, part_readings, o, on_progress)
         done_before += size
         part = _part(name, res, lo, hi, expected)
-        result["parts"].append(asdict(part))
+        found[i] = asdict(part)
         extra = f", edit distance {part.edit_distance} to the scramble" if part.edit_distance is not None else ""
         progress(
             f"  {name}: {len(part.simplified.split())} moves, met {part.met}, agreement {part.agreement:.2f}{extra}"
@@ -248,6 +273,9 @@ def decode_session(
                 scramble,
             )
             progress(f"  solve as written: {result['analysis']['cuber']}")
+    if pool is not None:
+        pool.shutdown()
+    result["parts"] = [found[i] for i in range(len(segs))]
     bar.update(1.0, "done", force=True)
     return result
 

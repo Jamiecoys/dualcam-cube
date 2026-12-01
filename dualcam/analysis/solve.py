@@ -136,6 +136,15 @@ def analyse(
                 state = state[_perm(tok)]
         out["oll_case"], out["pll_case"] = names.get("OLL"), names.get("PLL")
         out["cross"] = cross_summary(start_colours, stages, spans, turns)
+        out["stage_details"] = stage_details(start_colours, stages)
+        from dualcam.analysis.coach import step_labels
+
+        out["step_labels"] = step_labels(start_colours, stages)
+        from dualcam.analysis.coach import coach_solve, gaps
+
+        pause_list = gaps([t for _, t in turns], [st["start_ms"] for st in stages["stages"] if st["moves"]])
+        out["pauses"] = pause_list
+        out["coach"] = coach_solve(out, pause_list)
     return out
 
 
@@ -156,3 +165,84 @@ def cross_summary(start: np.ndarray, stages: dict, spans, turns) -> dict:
         "optimal": " ".join(to_cuber(t, hold) for t in best),
         "by_colour": cross_report(start),
     }
+
+
+# cubing.js piece order, for the replay's sticker masks (pieces named by their solved place, white U / green F)
+EDGE_ORDER = ["UF", "UR", "UB", "UL", "DF", "DR", "DB", "DL", "FR", "FL", "BR", "BL"]
+CORNER_ORDER = ["UFR", "URB", "UBL", "ULF", "DRF", "DFL", "DLB", "DBR"]
+COLOUR_NAMES = ["white", "red", "green", "yellow", "orange", "blue"]
+
+
+def _piece_name(colours: set[int], order: list[str]) -> str:
+    """A piece by its colours (centres' frame: colour k is face URFDLB[k] when solved) → its cubing.js name."""
+    letters = {"URFDLB"[c] for c in colours}
+    return next(n for n in order if set(n) == letters)
+
+
+def _solved_slots(state: np.ndarray, face: str) -> set[frozenset[int]]:
+    """The F2L slots solved around the cross on `face`, each as the colours of its two side faces."""
+    from dualcam.analysis.cfop import _adjacent, _cubie_slots
+
+    out = set()
+    sides = _adjacent(face)
+    for i, a in enumerate(sides):
+        for b in sides[i + 1 :]:
+            if OPPOSITE[FACES.index(a)] == FACES.index(b):
+                continue
+            pieces = [(face, a, b), (a, b)]
+            if all(
+                state[s] == state[FACES.index(f) * 9 + 4]
+                for cubie in pieces
+                for s, f in zip(_cubie_slots(cubie), cubie, strict=True)
+            ):
+                out.add(frozenset({FACES.index(a), FACES.index(b)}))
+    return out
+
+
+def stage_details(start: np.ndarray, cfop: dict) -> list[dict]:
+    """Per stage, what it worked on, for the replay: a title ("F2L 2 · red–green pair") and a sticker mask that
+    highlights the pieces it solved, dims those already solved, and greys the rest."""
+    if not cfop.get("stages"):
+        return []
+    cross = FACES.index(cfop["cross_face"])
+    last = OPPOSITE[cross]
+    cross_edges = {_piece_name({cross, s}, EDGE_ORDER) for s in range(6) if s not in (cross, last)}
+    ll_edges = {_piece_name({last, s}, EDGE_ORDER) for s in range(6) if s not in (cross, last)}
+    ll_corners = {n for n in CORNER_ORDER if "URFDLB"[last] in n}
+    state = start.copy()
+    solved_e, solved_c = set(), set()
+    out = []
+    for st in cfop["stages"]:
+        before = _solved_slots(state, cfop["cross_face"])
+        for tok in st["moves"]:
+            state = state[_perm(tok)]
+        title, focus_e, focus_c = st["name"], set(), set()
+        if st["name"] == "cross":
+            focus_e = set(cross_edges)
+            title = f"Cross · {COLOUR_NAMES[cross]}"
+        elif st["name"].startswith("F2L"):
+            new = _solved_slots(state, cfop["cross_face"]) - before
+            for slot in new:
+                a, b = sorted(slot)
+                focus_e.add(_piece_name({a, b}, EDGE_ORDER))
+                focus_c.add(_piece_name({cross, a, b}, CORNER_ORDER))
+            names = " + ".join(f"{COLOUR_NAMES[min(s)]}–{COLOUR_NAMES[max(s)]}" for s in new)
+            title = f"{st['name']} · {names} pair" if names else st["name"]
+        else:
+            focus_e, focus_c = set(ll_edges), set(ll_corners)
+            title = st["name"]
+
+        def mask(order, focus, solved):
+            return "".join("-" if n in focus else "D" if n in solved else "I" for n in order)
+
+        out.append(
+            {
+                "name": st["name"],
+                "title": title,
+                "mask": f"EDGES:{mask(EDGE_ORDER, focus_e, solved_e)},"
+                f"CORNERS:{mask(CORNER_ORDER, focus_c, solved_c)},CENTERS:------",
+            }
+        )
+        solved_e |= focus_e
+        solved_c |= focus_c
+    return out

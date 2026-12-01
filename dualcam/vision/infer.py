@@ -19,9 +19,9 @@ class Session:
     """An onnxruntime session that falls back to the CPU, for good, when the CoreML provider fails a run (seen on
     this Mac: CoreML intermittently refuses a batch the CPU runs fine)."""
 
-    def __init__(self, path: Path, device: m.Device, what: str):
-        self.path, self.what = path, what
-        self.session = m.open_session(path, device)
+    def __init__(self, path: Path, device: m.Device, what: str, threads: int | None = None):
+        self.path, self.what, self.threads = path, what, threads
+        self.session = m.open_session(path, device, threads)
         self.fell_back: str | None = None
 
     def get_outputs(self):
@@ -38,7 +38,7 @@ class Session:
                 raise
             self.fell_back = f"{type(e).__name__}: {str(e)[-160:]}"
             print(f"    warning: {self.what} failed on {self.session.get_providers()[0]}, continuing on the CPU")
-            self.session = m.open_session(self.path, "cpu")
+            self.session = m.open_session(self.path, "cpu", self.threads)
             return self.session.run(names, feed)
 
 
@@ -62,9 +62,9 @@ def _batched(session, input_name: str, tensors: list[np.ndarray], pad: float) ->
 class OnnxDetector:
     """On the CPU unless told otherwise: there it is faster than on CoreML on this Mac (20 vs 26 ms an image)."""
 
-    def __init__(self, model_dir: Path, device: m.Device = "cpu"):
+    def __init__(self, model_dir: Path, device: m.Device = "cpu", threads: int | None = None):
         self.meta = m.load_detector_meta(model_dir)
-        self.session = Session(m.verify(model_dir, self.meta.lite), device, "detector")
+        self.session = Session(m.verify(model_dir, self.meta.lite), device, "detector", threads)
         self.crop_margin = self.meta.crop_margin
         names = [o.name for o in self.session.get_outputs()]
         self._box, self._score = names.index("box"), names.index("score")
@@ -83,11 +83,11 @@ class OnnxDetector:
 
 
 class OnnxReader:
-    def __init__(self, model_dir: Path, device: m.Device = "auto"):
+    def __init__(self, model_dir: Path, device: m.Device = "auto", threads: int | None = None):
         self.meta = m.load_reader_meta(model_dir)
         self.size = self.meta.lite.size
         self.ordered = self.meta.ordered
-        self.session = Session(m.verify(model_dir, self.meta.lite), device, "reader")
+        self.session = Session(m.verify(model_dir, self.meta.lite), device, "reader", threads)
         self._names = [o.name for o in self.session.get_outputs()]
 
     def run(self, tensors: list[np.ndarray]) -> list[ReaderOutput]:
