@@ -40,7 +40,7 @@ def new_session_dir(root: Path) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = root / stamp
     n = 1
-    while path.exists():
+    while path.exists() or (root / ".trash" / path.name).exists():  # never a name already used, trash included
         n += 1
         path = root / f"{stamp}-{n}"
     path.mkdir(parents=True)
@@ -117,6 +117,7 @@ class Recording:
     requested_size: tuple[int, int]
     start_ns: int = field(default_factory=time.monotonic_ns)
     started_at: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    extra: dict = field(default_factory=dict)  # merged into session.json (the timer's marks, a penalty…)
 
     def __post_init__(self) -> None:
         self._writers = {c.id: _Writer(self.dir / f"cam{c.id}.mp4", self.nominal_fps) for c in self.cameras}
@@ -164,6 +165,7 @@ class Recording:
                 for c in self.cameras
             ],
         }
+        meta.update(self.extra)
         (self.dir / "session.json").write_text(json.dumps(meta, indent=2))
         return meta
 

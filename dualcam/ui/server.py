@@ -1,5 +1,6 @@
-"""The local replay app: `dualcam ui` serves a page listing the sessions; for each, both videos in sync, the solve on a
-3D cube, the moves in the cuber's notation, CFOP splits and the OLL / PLL cases."""
+"""The local app. `/`: the timer (with `dualcam app`: cameras live, set-up check, hold-space timer driving the
+recordings, statistics). `/solves`: every session, both videos in sync, the solve on a 3D cube, the moves in the
+cuber's notation, CFOP splits, the OLL / PLL cases."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 STATIC = Path(__file__).parent / "static"
 _SESSION_ID = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
@@ -34,7 +35,11 @@ def _summary(path: Path) -> dict:
         "scramble": meta.get("scramble"),
         "decoded": (path / "moves.json").exists(),
         "read": (path / "readings.jsonl").exists(),
+        "penalty": meta.get("penalty"),
     }
+    timer = meta.get("timer") or {}
+    if "start" in timer and "stop" in timer:
+        out["timer_ms"] = round(timer["stop"] - timer["start"], 1)
     if out["decoded"]:
         moves = json.loads((path / "moves.json").read_text())
         analysis = moves.get("analysis") or {}
@@ -59,12 +64,19 @@ def _timestamps(path: Path) -> dict[str, list[float]]:
     return out
 
 
-def create_app(root: Path) -> FastAPI:
+def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) -> FastAPI:
+    """`rig` and `jobs`: the cameras and the processing queue (the timer page); without them, only the solves."""
     app = FastAPI(title="DualCam Cube")
 
-    @app.get("/", response_class=HTMLResponse)
-    def index() -> str:
-        return (STATIC / "index.html").read_text()
+    @app.get("/", response_model=None)
+    def index():
+        if rig is None:
+            return RedirectResponse("/solves")
+        return HTMLResponse((STATIC / "timer.html").read_text())
+
+    @app.get("/solves", response_class=HTMLResponse)
+    def solves_page() -> str:
+        return (STATIC / "solves.html").read_text()
 
     @app.get("/api/sessions")
     def sessions() -> list[dict]:
@@ -73,7 +85,11 @@ def create_app(root: Path) -> FastAPI:
         found = [
             p for p in root.iterdir() if p.is_dir() and _SESSION_ID.match(p.name) and (p / "session.json").exists()
         ]
-        return [_summary(p) for p in sorted(found, reverse=True)]
+        out = [_summary(p) for p in sorted(found, reverse=True)]
+        if jobs is not None:
+            for s in out:
+                s["job"] = jobs.state(s["id"])
+        return out
 
     @app.get("/api/sessions/{session_id}")
     def session(session_id: str) -> dict:
@@ -102,4 +118,9 @@ def create_app(root: Path) -> FastAPI:
             raise HTTPException(404, "no such video")
         return FileResponse(f, media_type="video/mp4")
 
+    if rig is not None:
+        from dualcam.ui.live import add_live_routes
+        from dualcam.vision.models import DEFAULT_DIR
+
+        add_live_routes(app, rig, jobs, root, _session_dir, models_dir or DEFAULT_DIR)
     return app

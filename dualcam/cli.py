@@ -291,6 +291,44 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_app(args: argparse.Namespace) -> int:
+    """The timer app: both cameras live, set-up check, hold-space timer recording each solve, background decoding."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from dualcam.capture.camera import open_opencv
+    from dualcam.capture.devices import resolve, system_cameras
+    from dualcam.capture.rig import Rig
+    from dualcam.ui.jobs import Jobs
+    from dualcam.ui.server import create_app
+
+    cams = system_cameras()
+    sources = []
+    for spec in (args.cam0, args.cam1):
+        try:
+            index = resolve(spec, cams)
+        except ValueError as e:
+            print(f"warning: {e}", file=sys.stderr)
+            continue
+        name = cams[index].name if index < len(cams) else f"camera {index}"
+        sources.append((name, index, lambda i=index: open_opencv(i, args.width, args.height, args.fps)))
+    args.root.mkdir(parents=True, exist_ok=True)
+    rig = Rig(sources, args.root, args.fps, (args.width, args.height))
+    for e in rig.errors:
+        print(f"warning: {e}", file=sys.stderr)
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"DualCam timer at {url} (ctrl-C to stop)")
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        uvicorn.run(create_app(args.root, rig, Jobs()), host="127.0.0.1", port=args.port, log_level="warning")
+    finally:
+        rig.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="dualcam")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -346,6 +384,16 @@ def main(argv: list[str] | None = None) -> int:
     an = sub.add_parser("analyse", help="redo a decoded solve's notation, CFOP split and cases (no decoding)")
     an.add_argument("session", type=Path)
     an.set_defaults(func=_cmd_analyse)
+    ap = sub.add_parser("app", help="the timer: cameras live, set-up check, hold space to time, solves decoded")
+    ap.add_argument("--root", type=Path, default=Path("data/sessions"))
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--cam0", default="facetime")
+    ap.add_argument("--cam1", default="iphone")
+    ap.add_argument("--width", type=int, default=1280)
+    ap.add_argument("--height", type=int, default=720)
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--no-browser", action="store_true")
+    ap.set_defaults(func=_cmd_app)
     u = sub.add_parser("ui", help="open the replay app in the browser (local only)")
     u.add_argument("--root", type=Path, default=Path("data/sessions"))
     u.add_argument("--port", type=int, default=8765)

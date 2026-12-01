@@ -1,0 +1,125 @@
+"""The timer app's live side, with simulated cameras: scramble → marks → finish → a session with its timer, queued."""
+
+import json
+import random
+import time
+
+import cv2  # noqa: F401  (load OpenCV before the camera threads start)
+import pytest
+from fastapi.testclient import TestClient
+
+from dualcam.capture.rig import Rig
+from dualcam.cube.notation import parse_alg
+from dualcam.cube.scramble import random_scramble
+from dualcam.ui.jobs import Jobs
+from dualcam.ui.server import create_app
+from tests.test_recorder import FakeSource
+
+
+@pytest.fixture
+def app(tmp_path):
+    rig = Rig([("fake A", 0, lambda: FakeSource(30)), ("fake B", 1, lambda: FakeSource(30))], tmp_path)
+    ran = []
+    jobs = Jobs(run=lambda step, s: ran.append((step, s.name)) or True)
+    client = TestClient(create_app(tmp_path, rig, jobs))
+    yield client, rig, tmp_path, ran
+    rig.close()
+
+
+def test_scrambles_are_legal():
+    rng = random.Random(0)
+    for _ in range(50):
+        s = random_scramble(rng=rng)
+        moves = [str(m) for m in parse_alg(s)]
+        assert len(moves) == 20
+        assert all(a[0] != b[0] for a, b in zip(moves, moves[1:], strict=False))
+
+
+def test_a_timed_solve_is_recorded_with_its_marks_and_queued(app):
+    client, rig, root, ran = app
+    assert client.get("/").status_code == 200 and "hold space" in client.get("/").text.lower()
+    r = client.post("/api/live/scramble").json()
+    time.sleep(0.5)
+    assert client.post("/api/live/mark", json={"name": "start"}).status_code == 200
+    time.sleep(0.6)
+    assert client.post("/api/live/mark", json={"name": "stop"}).status_code == 200
+    f = client.post("/api/live/finish", json={"penalty": None}).json()
+    assert f["session"] == r["session"]
+    meta = json.loads((root / r["session"] / "session.json").read_text())
+    assert meta["scramble"] == r["scramble"]
+    assert 500 < meta["timer"]["stop"] - meta["timer"]["start"] < 1500
+    for _ in range(50):
+        if ran:
+            break
+        time.sleep(0.05)
+    assert ran[:2] == [("read", r["session"]), ("decode", r["session"])]
+    summary = client.get("/api/sessions").json()[0]
+    assert summary["timer_ms"] == pytest.approx(meta["timer"]["stop"] - meta["timer"]["start"])
+
+
+def test_penalty_and_trash(app):
+    client, rig, root, _ = app
+    sid = client.post("/api/live/scramble").json()["session"]
+    client.post("/api/live/mark", json={"name": "start"})
+    client.post("/api/live/mark", json={"name": "stop"})
+    client.post("/api/live/finish", json={})
+    assert client.post(f"/api/sessions/{sid}/penalty", json={"penalty": "+2"}).json()["penalty"] == "+2"
+    assert client.post(f"/api/sessions/{sid}/penalty", json={"penalty": "+3"}).status_code == 400
+    assert client.post(f"/api/sessions/{sid}/trash").status_code == 200
+    assert (root / ".trash" / sid / "session.json").exists()
+    assert all(s["id"] != sid for s in client.get("/api/sessions").json())
+
+
+def test_marks_need_a_recording_and_known_names(app):
+    client, *_ = app
+    assert client.post("/api/live/mark", json={"name": "start"}).status_code == 409
+    client.post("/api/live/scramble")
+    assert client.post("/api/live/mark", json={"name": "explode"}).status_code == 400
+
+
+def test_preview_streams_jpeg(app):
+    client, *_ = app
+    with client.stream("GET", "/api/live/preview/0") as r:
+        assert r.headers["content-type"].startswith("multipart/x-mixed-replace")
+        chunk = next(r.iter_bytes())
+        assert b"image/jpeg" in chunk
+
+
+def test_without_cameras_the_root_goes_to_the_solves(tmp_path):
+    c = TestClient(create_app(tmp_path))
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/solves"
+    assert c.get("/api/live/status").status_code == 404
+
+
+def test_untimed_recordings_go_to_the_trash(app):
+    client, rig, root, _ = app
+    first = client.post("/api/live/scramble").json()["session"]
+    client.post("/api/live/scramble")  # a new scramble without solving: the first recording is not a solve
+    assert not (root / first).exists() and (root / ".trash" / first / "session.json").exists()
+    assert all(s["id"] != first for s in client.get("/api/sessions").json())
+
+
+SESSION = __import__("pathlib").Path("data/sessions/20261201-161604")
+
+
+@pytest.mark.skipif(not (SESSION / "cam0.mp4").exists(), reason="no recorded session here")
+def test_check_on_a_real_frame():
+    import cv2 as cv
+
+    from dualcam.vision import models as m
+    from dualcam.vision.check import check_rig
+    from dualcam.vision.infer import OnnxDetector, OnnxReader
+
+    cap = cv.VideoCapture(str(SESSION / "cam0.mp4"))
+    cap.set(cv.CAP_PROP_POS_FRAMES, 300)  # cube in view, before the solve
+    ok, frame = cap.read()
+    assert ok
+    out = check_rig(
+        {0: ("Mac", frame, 30.0), 1: ("none", None, None)},
+        OnnxDetector(m.DEFAULT_DIR, "cpu"),
+        OnnxReader(m.DEFAULT_DIR, "cpu"),
+    )
+    mac = out["cameras"][0]
+    assert mac["found"] and 0.05 < mac["size"] < 0.8
+    assert out["cameras"][1]["advice"] == ["no picture from this camera"] and not out["ready"]

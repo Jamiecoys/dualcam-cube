@@ -161,7 +161,19 @@ def decode_session(
         "parts": [],
     }
     end_t = max(r.end for r in readings) if readings else 0.0
-    if includes_scramble:
+    timer = meta.get("timer") or {}
+    if "start" in timer and "stop" in timer:
+        # Timed in the app: the solve is exactly from the timer's start to its stop (a little after, for the last
+        # turn's frames); the scramble part, when recorded, ends where the solve starts
+        start, stop = float(timer["start"]), float(timer["stop"]) + 500.0
+        result["timer"] = {"start": start, "stop": float(timer["stop"])}
+        progress(f"  timer: solve from {start / 1000:.2f} to {timer['stop'] / 1000:.2f} s")
+        segs = []
+        if includes_scramble:
+            segs.append(("scramble", SOLVED, w_state, 0.0, start, in_hold(scramble, hold)))
+        segs.append(("solve", w_state, SOLVED, start, stop, None))
+        split = start
+    elif includes_scramble:
         if window is None:
             raise ValueError("the scrambled state is never seen: cannot tell where the scramble ends")
         split = (window.start + window.end) / 2
@@ -173,6 +185,7 @@ def decode_session(
         ]
     else:
         segs = [("solve", w_state, SOLVED, 0.0, end_t + 1, None)]
+        split = 0.0
     for name, a, b, lo, hi, expected in segs:
         part_readings: list[Reading] = [r for r in readings if lo <= r.start < hi]
         res = decode(a, b, part_readings, o)

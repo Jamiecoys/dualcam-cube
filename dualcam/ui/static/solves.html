@@ -21,6 +21,14 @@
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; }
   header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
   header span { color: var(--muted); }
+  header nav a { color: var(--muted); text-decoration: none; margin-right: 14px; }
+  header nav a.on { color: var(--ink); font-weight: 600; }
+  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 4px 0 6px; }
+  .bar div { display: flex; cursor: pointer; min-width: 3px; }
+  .bar div span { height: 100%; }
+  .bar div span.rec { opacity: .38; }
+  .bar div:hover { filter: brightness(1.12); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
   main { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 50px); }
   nav { border-right: 1px solid var(--line); overflow-y: auto; }
   nav button { display: block; width: 100%; text-align: left; padding: 10px 16px; border: 0;
@@ -66,7 +74,8 @@
 </style>
 </head>
 <body>
-<header><h1>DualCam Cube</h1><span>solves reconstructed from two cameras</span></header>
+<header><h1>DualCam Cube</h1><nav><a href="/">Timer</a><a href="/solves" class="on">Solves</a></nav>
+  <span>solves reconstructed from two cameras</span></header>
 <main>
   <nav id="list"></nav>
   <section id="view"><div class="empty">Pick a session on the left.</div></section>
@@ -79,7 +88,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&
 
 async function loadList() {
   const sessions = await (await fetch("/api/sessions")).json();
-  const nav = document.getElementById("list");
+  let nav = document.getElementById("list");
   if (!sessions.length) { nav.innerHTML = '<div class="empty">No sessions yet. Record one with dualcam record.</div>'; return; }
   nav.innerHTML = sessions.map(s => {
     const when = s.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2 $4:$5");
@@ -87,8 +96,9 @@ async function loadList() {
       : s.decoded ? "decoded, solve not followed" : s.read ? "read, not decoded" : "recorded";
     return `<button data-id="${esc(s.id)}"><div class="when">${when}</div><div class="meta">${what}</div></button>`;
   }).join("");
-  nav.querySelectorAll("button").forEach(b => b.onclick = () => show(b.dataset.id));
-  const first = sessions.find(s => s.decoded) || sessions[0];
+  nav.querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", `#${b.dataset.id}`); show(b.dataset.id); });
+  const wanted = sessions.find(s => s.id === location.hash.slice(1));
+  const first = wanted || sessions.find(s => s.decoded) || sessions[0];
   show(first.id);
 }
 
@@ -102,7 +112,9 @@ async function show(id) {
   const vid = c => `/api/sessions/${id}/video/cam${c}.mp4`;
   view.innerHTML = `
     <div class="stats">
-      <div><span>Solve</span><div class="big">${a ? fmt(a.cfop.total_ms) : "–"}</div></div>
+      <div><span>${data.summary.timer_ms != null ? "Time" : "Solve"}</span><div class="big">${data.summary.timer_ms != null
+        ? (data.summary.penalty === "DNF" ? "DNF" : fmt(data.summary.timer_ms + (data.summary.penalty === "+2" ? 2000 : 0)) + (data.summary.penalty === "+2" ? "+" : ""))
+        : a ? fmt(a.cfop.total_ms) : "–"}</div></div>
       <div><span>Moves</span><div class="big">${a ? a.cfop.moves : "–"}</div></div>
       <div><span>TPS</span><div class="big">${a && a.cfop.total_ms ? (a.cfop.moves / a.cfop.total_ms * 1000).toFixed(2) : "–"}</div></div>
       <div><span>Cross</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.cfop.cross_colour) : "–"}</div></div>
@@ -121,7 +133,9 @@ async function show(id) {
     </div>
     ${a ? `<div class="card"><h2>Moves</h2><div class="moves" id="moves"></div>
       <div class="note">Click a move to jump there. Rotations in grey; wide moves and slices come from the cube's orientation in the videos.</div></div>
-      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><table id="stages"></table></div>
+      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><div class="bar" id="bar"></div>
+        <div class="legend">Each stage's width is its time; the paler part is recognition (the pause before its first move). Click a stage to jump there.</div>
+        <table id="stages"></table></div>
       ${a.cross ? `<div class="card" style="margin-top:12px"><h2>Cross</h2>
         <div>Yours: <b>${a.cross.your_moves}</b> moves · shortest ${esc(a.cross.colour)} cross: <b>${a.cross.optimal_moves}</b>
           <span class="badge" style="font-family:ui-monospace,Menlo,monospace">${esc(a.cross.optimal)}</span></div>
@@ -149,6 +163,15 @@ async function show(id) {
       <td class="num">${s.tps ? s.tps.toFixed(2) : "–"}</td></tr>`).join("");
     document.getElementById("stages").innerHTML = `<tr><th>Stage</th><th class="num">Time</th><th class="num">Recognition</th>
       <th class="num">Moves</th><th class="num">TPS</th></tr>${rows}`;
+    const total = a.cfop.stages.reduce((t, x) => t + x.time_ms, 0) || 1;
+    document.getElementById("bar").innerHTML = a.cfop.stages.map((x, i) => x.time_ms <= 0 ? "" :
+      `<div data-i="${i}" title="${esc(x.name)}: ${fmt(x.time_ms)} (recognition ${fmt(x.recognition_ms)})" style="width:${x.time_ms / total * 100}%">
+        <span class="rec" style="width:${x.recognition_ms / x.time_ms * 100}%;background:${STAGE_COLOUR(x.name)}"></span>
+        <span style="flex:1;background:${STAGE_COLOUR(x.name)}"></span></div>`).join("");
+    document.querySelectorAll(".bar div").forEach(d => d.onclick = () => {
+      const x = a.cfop.stages[+d.dataset.i];
+      seekTo(x.start_ms - x.recognition_ms - 100);
+    });
     // A stage starts where the one before ended (its recognition included)
     document.querySelectorAll("tr.stage").forEach(tr => tr.onclick = () => {
       const s = a.cfop.stages[+tr.dataset.i];

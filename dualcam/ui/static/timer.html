@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualCam Timer</title>
+<script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+    --accent: #2f6fdf; --accent-soft: #e6eefc; --good: #1f8a4c; --good-soft: #e3f4ea; --warn: #b5671b;
+    --warn-soft: #fbefe0; --bad: #c33b32; --hold: #c33b32; --go: #1f8a4c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #f2f2f4; --muted: #9a9aa2; --line: #303035;
+            --accent: #6f9ef0; --accent-soft: #24304a; --good: #4fc27f; --good-soft: #1c3326; --warn: #e3a05a;
+            --warn-soft: #3a2a19; --bad: #f07267; --hold: #f07267; --go: #4fc27f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); min-height: 100vh;
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header nav a { color: var(--muted); text-decoration: none; margin-right: 14px; }
+  header nav a.on { color: var(--ink); font-weight: 600; }
+  header .rec { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  header .rec .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  header .rec.on .dot { background: var(--bad); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  main { display: grid; grid-template-columns: 250px 1fr 340px; min-height: calc(100vh - 49px); }
+  aside { border-right: 1px solid var(--line); padding: 14px; overflow-y: auto; max-height: calc(100vh - 49px); }
+  aside.right { border-right: 0; border-left: 1px solid var(--line); }
+  .stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-variant-numeric: tabular-nums;
+           margin-bottom: 14px; }
+  .stats span { color: var(--muted); }
+  .stats b { text-align: right; font-weight: 600; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 8px; }
+  .times { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .times td { padding: 5px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  .times tr { cursor: pointer; }
+  .times tr:hover td { background: var(--accent-soft); }
+  .times .n { color: var(--muted); width: 26px; }
+  .times .t { font-weight: 600; text-align: right; }
+  .times .info { color: var(--muted); font-size: 12px; }
+  .centre { display: flex; flex-direction: column; align-items: center; padding: 22px 24px; gap: 10px; min-width: 0; }
+  .scramble { font: 600 21px/1.5 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; max-width: 760px;
+              word-spacing: 4px; }
+  .scramble-tools { display: flex; gap: 8px; }
+  button { border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px;
+           padding: 5px 11px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  twisty-player.net { width: 220px; height: 150px; }
+  .timer { font: 650 108px/1 -apple-system, "SF Pro Display", sans-serif; font-variant-numeric: tabular-nums;
+           letter-spacing: -.02em; margin: 18px 0 4px; transition: color .08s; user-select: none; }
+  .timer.holding { color: var(--hold); }
+  .timer.ready { color: var(--go); }
+  .timer.inspecting { color: var(--warn); }
+  .under { display: flex; gap: 26px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 16px; }
+  .under b { color: var(--ink); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; max-width: 520px; }
+  .opts { display: flex; gap: 16px; color: var(--muted); font-size: 13px; align-items: center; }
+  .cam { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+  .cam img { width: 100%; border-radius: 6px; display: block; background: #000; aspect-ratio: 16 / 9; object-fit: cover; }
+  .cam .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+  .pill { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--line); color: var(--muted); }
+  .pill.ok { background: var(--good-soft); color: var(--good); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .cam ul, .overall ul { margin: 7px 0 0; padding-left: 18px; color: var(--warn); font-size: 13px; }
+  .faces { display: flex; gap: 4px; margin-top: 7px; align-items: center; font-size: 12px; color: var(--muted); }
+  .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
+  .overall { border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--line); }
+  .overall.ok { background: var(--good-soft); border-color: transparent; }
+  .overall.warn { background: var(--warn-soft); border-color: transparent; }
+  .overall b { display: block; }
+  body.solving aside, body.solving .scramble-tools, body.solving .opts, body.solving twisty-player.net { opacity: .25; }
+  @media (max-width: 1100px) { main { grid-template-columns: 220px 1fr; } aside.right { grid-column: span 2; border-left: 0;
+    border-top: 1px solid var(--line); max-height: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } aside { max-height: none; border-right: 0; }
+    aside.right { grid-column: auto; } .timer { font-size: 72px; } .scramble { font-size: 17px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>DualCam Cube</h1>
+  <nav><a href="/" class="on">Timer</a><a href="/solves">Solves</a></nav>
+  <div class="rec" id="rec"><span class="dot"></span><span id="recText">not recording</span></div>
+</header>
+<main>
+  <aside>
+    <h2>Statistics</h2>
+    <div class="stats" id="stats"></div>
+    <h2>Times</h2>
+    <table class="times" id="times"></table>
+  </aside>
+  <div class="centre">
+    <div class="scramble" id="scramble">…</div>
+    <div class="scramble-tools"><button id="next" title="New scramble (N)">New scramble</button></div>
+    <twisty-player class="net" id="net" visualization="2D" control-panel="none" background="none"></twisty-player>
+    <div class="timer" id="timer">0.00</div>
+    <div class="under"><span>ao5 <b id="ao5">–</b></span><span>ao12 <b id="ao12">–</b></span></div>
+    <div class="hint" id="hint">Start with a solved cube, scramble it in view of both cameras, then hold space until the time turns green and let go to start.</div>
+    <div class="opts">
+      <label><input type="checkbox" id="insp"> WCA inspection (15 s)</label>
+      <span>Ctrl+1 / 2 / 3: last solve OK / +2 / DNF · Ctrl+Z: remove last</span>
+    </div>
+  </div>
+  <aside class="right">
+    <div class="overall" id="overall"><b>Checking the cameras…</b></div>
+    <div id="cams"></div>
+  </aside>
+</main>
+<script>
+const HOLD_MS = 300;            // how long space is held before the timer turns green
+const COLOURS = {white: "#ffffff", red: "#d7263d", green: "#1e9e4a", yellow: "#f5d000", orange: "#ff8a00", blue: "#1f5fd1"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = ms => ms == null ? "–" : !isFinite(ms) ? "DNF" : ms < 60000 ? (ms / 1000).toFixed(2)
+  : `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
+
+// state: "idle" (no recording), "scramble" (recording, cube being scrambled), "inspect", "holding", "ready",
+// "running", "saving"
+let st = "idle", holdTimer = null, t0 = 0, inspT0 = 0, raf = 0, sessions = [], live = false;
+
+function setState(s) {
+  st = s;
+  const tm = $("timer");
+  tm.className = "timer" + (s === "holding" ? " holding" : s === "ready" ? " ready" : s === "inspect" ? " inspecting" : "");
+  document.body.classList.toggle("solving", s === "running" || s === "ready" || s === "holding");
+}
+
+// ---- statistics (WCA: an average of N drops the best and worst ceil(5% of N); more DNFs than that is a DNF)
+const value = s => s.penalty === "DNF" ? Infinity : s.timer_ms + (s.penalty === "+2" ? 2000 : 0);
+function avg(list, n) {
+  if (list.length < n) return null;
+  const v = list.slice(0, n).map(value).sort((a, b) => a - b), trim = Math.ceil(n * 0.05);
+  const kept = v.slice(trim, n - trim);
+  return kept.some(x => !isFinite(x)) ? Infinity : kept.reduce((a, b) => a + b, 0) / kept.length;
+}
+function mean(list, n) {
+  if (list.length < n) return null;
+  const v = list.slice(0, n).map(value);
+  return v.some(x => !isFinite(x)) ? Infinity : v.reduce((a, b) => a + b, 0) / n;
+}
+function renderTimes() {
+  const timed = sessions.filter(s => s.timer_ms != null);
+  const ok = timed.map(value).filter(isFinite);
+  $("stats").innerHTML = [
+    ["solves", timed.length], ["best", fmt(ok.length ? Math.min(...ok) : null)], ["mo3", fmt(mean(timed, 3))],
+    ["ao5", fmt(avg(timed, 5))], ["ao12", fmt(avg(timed, 12))],
+    ["mean", fmt(ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null)],
+  ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
+  $("ao5").textContent = fmt(avg(timed, 5));
+  $("ao12").textContent = fmt(avg(timed, 12));
+  $("times").innerHTML = timed.map((s, i) => {
+    const t = s.penalty === "DNF" ? `DNF(${fmt(s.timer_ms)})` : fmt(value(s)) + (s.penalty === "+2" ? "+" : "");
+    const info = s.solve_ms != null ? [s.moves && `${s.moves} moves`, s.oll && `OLL ${s.oll}`, s.pll && `PLL ${s.pll}`].filter(Boolean).join(" · ")
+      : s.job === "failed" ? "couldn't reconstruct" : s.job ? `${s.job}…` : s.decoded ? "not followed" : "not processed";
+    return `<tr data-id="${esc(s.id)}"><td class="n">${timed.length - i}</td><td class="t">${esc(t)}</td>
+      <td class="info">${esc(info)}</td></tr>`;
+  }).join("");
+  document.querySelectorAll("#times tr").forEach(tr => tr.onclick = () => location.href = `/solves#${tr.dataset.id}`);
+}
+async function loadSessions() {
+  sessions = await (await fetch("/api/sessions")).json();
+  renderTimes();
+}
+
+// ---- scramble and recording
+async function newScramble() {
+  if (!live) return;
+  const r = await (await fetch("/api/live/scramble", {method: "POST"})).json();
+  $("scramble").textContent = r.scramble;
+  await customElements.whenDefined("twisty-player");
+  $("net").experimentalSetupAlg = r.scramble;
+  $("timer").textContent = "0.00";
+  setState("scramble");
+}
+async function mark(name) {
+  await fetch("/api/live/mark", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+}
+
+// ---- timer: hold space until green, let go to start, any key to stop
+function tick() {
+  if (st === "running") $("timer").textContent = fmt(performance.now() - t0);
+  else if (st === "inspect" || ((st === "holding" || st === "ready") && inspT0)) {
+    const left = 15 - (performance.now() - inspT0) / 1000;
+    $("timer").textContent = left > 0 ? Math.ceil(left) : left > -2 ? "+2" : "DNF";
+  }
+  if (["running", "inspect", "holding", "ready"].includes(st)) raf = requestAnimationFrame(tick);
+}
+window.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey) return shortcut(e);
+  if (st === "running") { e.preventDefault(); stop(); return; }
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (st === "scramble" || st === "inspect") {
+      const from = st;
+      setState("holding");
+      holdTimer = setTimeout(() => { if (st === "holding") setState("ready"); }, HOLD_MS);
+      holdTimer.from = from;
+      if (!inspT0) $("timer").textContent = "0.00";
+    }
+  } else if (e.key.toLowerCase() === "n" && (st === "scramble" || st === "idle")) newScramble();
+});
+window.addEventListener("keyup", e => {
+  if (e.code !== "Space") return;
+  e.preventDefault();
+  if (st === "ready") start();
+  else if (st === "holding") {
+    clearTimeout(holdTimer);
+    // a short press starts inspection when it is on
+    if ($("insp").checked && !inspT0) { inspT0 = performance.now(); mark("inspection"); setState("inspect"); tick(); }
+    else setState(inspT0 ? "inspect" : "scramble");
+  }
+});
+function start() {
+  t0 = performance.now();
+  mark("start");
+  setState("running");
+  tick();
+}
+async function stop() {
+  const ms = performance.now() - t0;
+  const insp = inspT0 ? t0 - inspT0 : null;
+  let penalty = null;
+  if (insp != null) penalty = insp > 17000 ? "DNF" : insp > 15000 ? "+2" : null;
+  inspT0 = 0;
+  await mark("stop");
+  setState("saving");
+  $("timer").textContent = fmt(ms) + (penalty === "+2" ? "+" : penalty === "DNF" ? " DNF" : "");
+  $("hint").textContent = "Saved. Reconstructing in the background: it appears in the list when ready.";
+  setTimeout(async () => {        // a little more video after the last turn
+    await fetch("/api/live/finish", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({penalty, inspection_ms: insp})});
+    await loadSessions();
+    newScramble();
+  }, 500);
+}
+async function shortcut(e) {
+  const last = sessions.find(s => s.timer_ms != null);
+  if (!last || !["1", "2", "3", "z"].includes(e.key.toLowerCase())) return;
+  e.preventDefault();
+  if (e.key.toLowerCase() === "z") {
+    if (!confirmRemove(last)) return;
+    await fetch(`/api/sessions/${last.id}/trash`, {method: "POST"});
+  } else {
+    const penalty = {"1": null, "2": "+2", "3": "DNF"}[e.key];
+    await fetch(`/api/sessions/${last.id}/penalty`, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({penalty})});
+  }
+  loadSessions();
+}
+// Removing moves the session to data/sessions/.trash (nothing is deleted); a second Ctrl+Z within 2 s confirms
+let removeArmed = 0;
+function confirmRemove(s) {
+  if (Date.now() - removeArmed < 2000) { removeArmed = 0; return true; }
+  removeArmed = Date.now();
+  $("hint").textContent = `Press Ctrl+Z again to remove ${fmt(value(s))} (it goes to data/sessions/.trash).`;
+  return false;
+}
+
+// ---- cameras: previews and the set-up check
+function renderCheck(c) {
+  const ov = $("overall");
+  ov.className = "overall " + (c.ready ? "ok" : "warn");
+  const seen = c.faces_seen.map(f => `<span class="sw" title="${f}" style="background:${COLOURS[f]}"></span>`).join("");
+  ov.innerHTML = `<b>${c.ready ? "Cameras ready" : "Check the camera set-up"}</b>
+    <div class="faces">Faces readable now: ${seen || "none"}</div>
+    ${c.advice.length ? `<ul>${c.advice.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
+  for (const cam of c.cameras) {
+    const el = document.getElementById(`cam${cam.cam}`);
+    if (!el) continue;
+    el.querySelector(".pill").className = "pill " + (cam.ok ? "ok" : "warn");
+    el.querySelector(".pill").textContent = cam.ok ? "good" : cam.found ? "adjust" : "no cube";
+    el.querySelector(".detail").innerHTML = `<div class="faces">${cam.faces.map(f =>
+      `<span class="sw" title="${f}" style="background:${COLOURS[f]}"></span>`).join("") || "no face read"}
+      ${cam.size != null ? ` · cube ${Math.round(cam.size * 100)}% of the picture` : ""}${cam.fps ? ` · ${cam.fps.toFixed(0)} fps` : ""}</div>
+      ${cam.advice.length ? `<ul>${cam.advice.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
+  }
+}
+let checking = false;
+async function check() {
+  if (!live || checking || !["scramble", "idle", "inspect"].includes(st) || document.hidden) return;
+  checking = true;
+  try {
+    const r = await fetch("/api/live/check");
+    if (r.ok) renderCheck(await r.json());
+  } finally { checking = false; }
+}
+async function status() {
+  const r = await fetch("/api/live/status");
+  if (!r.ok) return;
+  const s = await r.json();
+  $("rec").classList.toggle("on", !!s.recording);
+  $("recText").textContent = s.recording ? `recording ${s.recording.seconds.toFixed(0)} s` : "not recording";
+  if (!s.recording && st === "scramble") { setState("idle"); $("hint").textContent = "Recording stopped (left idle). Press N for a new scramble."; }
+  if (Object.values(s.jobs).some(j => j !== "done" && j !== "failed") || sessions.some(x => x.job && x.job !== s.jobs[x.id])) loadSessions();
+}
+
+async function init() {
+  const r = await fetch("/api/live/status");
+  live = r.ok;
+  if (!live) {
+    $("overall").innerHTML = "<b>Cameras are not running.</b> Start the app with <code>dualcam app</code> to time and record.";
+    $("scramble").textContent = "–";
+  } else {
+    const s = await r.json();
+    $("cams").innerHTML = s.cameras.map(c => `<div class="cam" id="cam${c.id}"><div class="top"><b>${esc(c.name)}</b>
+      <span class="pill">…</span></div><img src="/api/live/preview/${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div></div>`).join("")
+      + s.errors.map(e => `<div class="cam"><b>Camera problem</b><ul><li>${esc(e)}</li></ul></div>`).join("");
+    newScramble();
+    setInterval(check, 2500);
+    setInterval(status, 2000);
+    check();
+  }
+  $("next").onclick = newScramble;
+  loadSessions();
+}
+init();
+</script>
+</body>
+</html>
