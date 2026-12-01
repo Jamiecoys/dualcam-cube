@@ -216,10 +216,11 @@ def read_session(
     timer = meta.get("timer") or {}
     keep = None
     if "start" in timer:
-        # Timed in the app: the solve (from a little before the timer starts) at full rate; before it, a frame in
-        # four (enough to find the hold and each camera's angle)
+        # Timed in the app: the solve (from a little before the timer starts) at half rate, 15 fps (every 2nd and
+        # every 3rd frame decoded a solve exactly as every frame did, docs/analysis.md); before it, a frame in four
+        # (enough to see the scrambled cube and find the hold)
         from_ms = float(timer["start"]) - 1500.0
-        keep = lambda k, t: t >= from_ms or k % 4 == 0  # noqa: E731
+        keep = lambda k, t: k % 2 == 0 if t >= from_ms else k % 4 == 0  # noqa: E731
     workers = len(cams) if parallel else 1
     threads = max(1, (os.cpu_count() or 4) // workers)
     used: list[tuple[OnnxDetector, OnnxReader]] = []
