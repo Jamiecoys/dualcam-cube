@@ -170,3 +170,30 @@ def test_reconnect_reopens_a_silent_camera_and_adds_a_missing_one(tmp_path):
         assert opened == ["iphone", "fake A"]
     finally:
         rig.close()
+
+
+def test_skip_takes_a_solve_out_of_the_queue_or_stops_it(tmp_path):
+    import threading as th
+
+    from dualcam.ui.jobs import Jobs
+
+    started, release = th.Event(), th.Event()
+    ran = []
+
+    def run(step, s):
+        ran.append((step, s.name))
+        if s.name == "a":
+            started.set()
+            release.wait(5)  # the first solve is "being read"
+        return True
+
+    jobs = Jobs(run=run)
+    jobs.add(tmp_path / "a")
+    jobs.add(tmp_path / "b")
+    assert started.wait(5)
+    assert jobs.skip("b") == "queued" and jobs.state("b") == "skipped"  # out of the queue
+    assert jobs.skip("a") == "reading" and jobs.state("a") == "skipped"  # stopped while running
+    release.set()
+    time.sleep(0.3)
+    assert jobs.state("a") == "skipped" and ("decode", "a") not in ran and not any(n == "b" for _, n in ran)
+    assert jobs.skip("a") == "skipped"  # nothing to do

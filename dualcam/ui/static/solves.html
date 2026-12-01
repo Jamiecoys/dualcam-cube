@@ -208,23 +208,31 @@ async function show(id) {
 
 function notReady(id, d) {
   return `<div class="card empty">${d ? "This solve could not be followed from start to end." :
-    `Not reconstructed yet. <button id="process">Process this solve</button>
+    `Not reconstructed yet. <button id="process">Process this solve</button> <button id="skipProc" hidden>Stop</button>
      <div class="pbar" id="pbar" hidden><span></span></div>
      <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`;
 }
 async function processButton(id) {
   const pb = $("process");
   if (!pb) return;
+  let poll = null;
   const go = async () => {
     const r = await fetch(`/api/sessions/${id}/process`, {method: "POST"});
     if (!r.ok) { $("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
     pb.disabled = true; $("pbar").hidden = false;
-    const poll = setInterval(async () => {
+    $("skipProc").hidden = false;
+    $("skipProc").onclick = async () => {
+      await fetch(`/api/sessions/${id}/skip`, {method: "POST"});
+      clearInterval(poll); pb.disabled = false; $("skipProc").hidden = true; $("pbar").hidden = true;
+      $("procNote").textContent = "Stopped. Press Process this solve to run it later.";
+    };
+    poll = setInterval(async () => {
       const s = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
       const p = s && s.progress;
       if (p) $("pbar").firstElementChild.style.width = `${p.fraction * 100}%`;
       $("procNote").textContent = !s || !s.job ? "Queued…" : p ? `${s.job === "reading" ? "Reading the videos" : "Finding the moves"} · ${Math.round(p.fraction * 100)}%` : `${s.job}…`;
       if (s && (s.job === "done" || s.job === "failed")) { clearInterval(poll); show(id); }
+      if (s && s.job === "skipped") { clearInterval(poll); pb.disabled = false; $("skipProc").hidden = true; }
     }, 2500);
   };
   pb.onclick = go;

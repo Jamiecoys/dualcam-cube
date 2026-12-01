@@ -252,6 +252,13 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         jobs.add(path)
         return {"session": session_id, "job": "queued"}
 
+    @app.post("/api/sessions/{session_id}/skip")
+    def skip(session_id: str) -> dict:
+        """Don't process this solve now: out of the queue, or its processing stopped. "Process" runs it later."""
+        session_dir(root, session_id)
+        before = jobs.skip(session_id)
+        return {"session": session_id, "was": before, "job": jobs.state(session_id)}
+
     @app.post("/api/sessions/{session_id}/trash")
     def trash(session_id: str) -> dict:
         """Out of the list, into data/sessions/.trash (nothing is deleted)."""
