@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualCam Cases</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+    --accent: #2f6fdf; --accent-soft: #e6eefc; --warn: #b5671b; --warn-soft: #fbefe0;
+    --ok: #1f8a4c; --ok-soft: #e3f3ea; --bad: #c33b32; --bad-soft: #fbe5e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #f2f2f4; --muted: #9a9aa2; --line: #303035;
+            --accent: #6f9ef0; --accent-soft: #24304a; --warn: #e3a05a; --warn-soft: #3a2a19;
+            --ok: #4cc283; --ok-soft: #173326; --bad: #f07267; --bad-soft: #3a1c1a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header nav a { color: var(--muted); text-decoration: none; margin-right: 14px; }
+  header nav a.on { color: var(--ink); font-weight: 600; }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 50px; display: grid; gap: 14px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); color: var(--muted); padding: 6px 12px; font: inherit; cursor: pointer; }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  select, .btn { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .note { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .case { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid;
+          grid-template-columns: 84px 1fr; gap: 10px; align-items: start; }
+  .case.unseen { opacity: .72; }
+  .case img { width: 84px; height: 84px; }
+  .case h3 { margin: 0; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+  .case h3 label { font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+  .alg { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 2px 0 6px; }
+  .nums { display: grid; grid-template-columns: auto auto; gap: 0 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .nums span:nth-child(odd) { color: var(--muted); }
+  .chip { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 11px; margin: 4px 4px 0 0; }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); } .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .stage { display: grid; justify-items: center; gap: 12px; padding: 10px 0; }
+  .stage img { width: 220px; height: 220px; transition: none; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; width: 100%; max-width: 720px; }
+  .choices button { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .choices button.right { background: var(--ok-soft); border-color: var(--ok); }
+  .choices button.wrong { background: var(--bad-soft); border-color: var(--bad); }
+  .clock { font-size: 56px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .clock.ready { color: var(--ok); } .clock.hold { color: var(--bad); }
+  .setup { font: 18px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+</style>
+</head>
+<body>
+<header><h1>DualCam Cube</h1><nav><a href="/">Timer</a><a href="/solves">Solves</a><a href="/analyse">Analyse</a><a href="/cases" class="on">Cases</a></nav>
+  <div class="seg" id="tabs"><button data-t="library" class="on">Library</button><button data-t="practice">Practice</button></div>
+</header>
+<main id="m"><div class="empty">Loading…</div></main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const img = (kind, name, px, arrows = true) => `/api/case/${kind.toLowerCase()}/${encodeURIComponent(name)}.svg?size=${px * 2}${arrows ? "" : "&arrows=false"}`;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("cases." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("cases." + k, JSON.stringify(v)); } catch {} },
+};
+const S = { tab: store.get("tab", "library"), kind: store.get("kind", "PLL"), sort: store.get("sort", "slowest"),
+            picked: new Set(store.get("picked", [])), mode: store.get("mode", "recognition"), lib: null };
+const pickKey = (kind, name) => kind + ":" + name;
+
+async function load() {
+  S.lib = await (await fetch("/api/cases")).json();
+  render();
+}
+function render() {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === S.tab));
+  stopDrill();
+  S.tab === "library" ? renderLibrary() : renderPractice();
+}
+$("tabs").onclick = e => { if (e.target.dataset.t) { S.tab = e.target.dataset.t; store.set("tab", S.tab); render(); } };
+
+function kindBar() {
+  return `<div class="seg" id="kind">${["PLL", "OLL"].map(k => `<button data-k="${k}" class="${S.kind === k ? "on" : ""}">${k}</button>`).join("")}</div>`;
+}
+function bindKind(after) {
+  $("kind").onclick = e => { if (e.target.dataset.k) { S.kind = e.target.dataset.k; store.set("kind", S.kind); after(); } };
+}
+
+// --- library ---
+const VERD = {clean: ["ok", "clean"], "several algs": ["ok", "several algs"], slip: ["warn", "slip"], "wrong alg": ["bad", "wrong alg"], other: ["warn", "other alg"]};
+function renderLibrary() {
+  const cases = [...S.lib[S.kind]];
+  const total = c => (c.look ?? 0) + (c.exec ?? 0);
+  const sorts = {
+    slowest: (a, b) => (b.n > 0) - (a.n > 0) || total(b) - total(a),
+    seen: (a, b) => b.n - a.n,
+    name: () => 0,
+    practise: (a, b) => (b.practice.look ?? 0) - (a.practice.look ?? 0),
+  };
+  cases.sort(sorts[S.sort] || sorts.name);
+  const seen = cases.filter(c => c.n).length;
+  $("m").innerHTML = `
+    <div class="bar">${kindBar()}
+      <select id="sort">${[["slowest", "Slowest first"], ["seen", "Most seen"], ["name", "Cube Academy order"], ["practise", "Slowest to recognise (practice)"]]
+        .map(([v, t]) => `<option value="${v}" ${S.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <span class="note">${seen} of ${cases.length} ${S.kind} cases seen in solves · tick cases to practise them</span>
+    </div>
+    <div class="grid">${cases.map(c => caseCard(c)).join("")}</div>`;
+  bindKind(renderLibrary);
+  $("sort").onchange = e => { S.sort = e.target.value; store.set("sort", S.sort); renderLibrary(); };
+  document.querySelectorAll("input[data-pick]").forEach(cb => cb.onchange = () => {
+    cb.checked ? S.picked.add(cb.dataset.pick) : S.picked.delete(cb.dataset.pick);
+    store.set("picked", [...S.picked]);
+  });
+}
+function caseCard(c) {
+  const p = c.practice, key = pickKey(S.kind, c.case);
+  const chips = Object.entries(c.verdicts).map(([v, n]) => `<span class="chip ${(VERD[v] || ["warn"])[0]}">${n}× ${(VERD[v] || [0, v])[1]}</span>`).join("")
+    + (c.two_look ? `<span class="chip warn">${c.two_look}× 2-look</span>` : "");
+  return `<div class="case ${c.n ? "" : "unseen"}">
+    <img src="${img(S.kind, c.case, 84)}" alt="">
+    <div><h3><span>${esc(c.case)}</span><label><input type="checkbox" data-pick="${esc(key)}" ${S.picked.has(key) ? "checked" : ""}> practise</label></h3>
+      <div class="alg">${esc(c.alg)}</div>
+      <div class="nums">
+        <span>In solves</span><span>${c.n ? c.n + "×" : "not yet"}</span>
+        ${c.n ? `<span>Recognition</span><span>${fmt(c.look)}</span><span>Execution</span><span>${fmt(c.exec)}</span><span>Best</span><span>${fmt(c.best)}</span>` : ""}
+        ${p.named ? `<span>Named (practice)</span><span>${p.named_right}/${p.named} · ${fmt(p.look)}</span>` : ""}
+        ${p.exec != null ? `<span>Alg (practice)</span><span>${fmt(p.exec)} · best ${fmt(p.best_exec)}</span>` : ""}
+      </div>
+      ${chips}
+      ${c.solves.length ? `<div class="note">${c.solves.slice(-4).map(id => `<a href="/solves#${id}">${id.slice(9)}</a>`).join(" · ")}</div>` : ""}
+    </div></div>`;
+}
+
+// --- practice ---
+const D = { on: false, case: null, shown: 0, results: [], timer: null, phase: "idle", downAt: 0, startAt: 0 };
+function pool() {
+  const all = S.lib[S.kind].map(c => c.case);
+  const picked = all.filter(n => S.picked.has(pickKey(S.kind, n)));
+  return picked.length ? picked : all;
+}
+function renderPractice() {
+  const p = pool(), picked = p.length !== S.lib[S.kind].length;
+  $("m").innerHTML = `
+    <div class="bar">${kindBar()}
+      <div class="seg" id="mode">${[["recognition", "Recognition"], ["execution", "Execution"]].map(([m, t]) => `<button data-m="${m}" class="${S.mode === m ? "on" : ""}">${t}</button>`).join("")}</div>
+      <span class="note">${picked ? `${p.length} ticked ${S.kind} cases` : `all ${p.length} ${S.kind} cases (tick cases in the Library to narrow)`}</span>
+    </div>
+    <div class="card"><div class="stage" id="stage"></div></div>
+    <div class="card"><h3 style="margin:0 0 8px;font-size:13px">This session</h3><div id="summary" class="note">Nothing yet.</div></div>`;
+  bindKind(renderPractice);
+  $("mode").onclick = e => { if (e.target.dataset.m) { S.mode = e.target.dataset.m; store.set("mode", S.mode); renderPractice(); } };
+  D.results = [];
+  next();
+}
+function pickCase() {
+  const p = pool();
+  if (p.length === 1) return p[0];
+  let c;
+  do { c = p[Math.floor(Math.random() * p.length)]; } while (c === D.case);
+  return c;
+}
+function next() {
+  D.case = pickCase();
+  S.mode === "recognition" ? showRecognition() : showExecution();
+}
+function save(entry) {
+  fetch("/api/practice", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind: S.kind, case: D.case, ...entry})}).catch(() => {});
+  D.results.push({case: D.case, ...entry});
+  summary();
+}
+function summary() {
+  const by = {};
+  for (const r of D.results) (by[r.case] ||= []).push(r);
+  const rows = Object.entries(by).map(([c, rs]) => {
+    const ok = rs.filter(r => r.ok);
+    const mean = ok.length ? ok.reduce((s, r) => s + r.ms, 0) / ok.length : null;
+    return {c, n: rs.length, ok: ok.length, mean};
+  }).sort((a, b) => (b.mean ?? 0) - (a.mean ?? 0));
+  $("summary").innerHTML = `<table><tr><th>Case</th><th class="n">Tries</th><th class="n">${S.mode === "recognition" ? "Named right" : "Done"}</th><th class="n">Mean</th></tr>
+    ${rows.map(r => `<tr><td>${esc(r.c)}</td><td class="n">${r.n}</td><td class="n">${r.ok}</td><td class="n">${fmt(r.mean)}</td></tr>`).join("")}</table>`;
+}
+
+// Recognition: the case's picture at a random angle (any U turn), pick its name; timed from showing to answering
+function showRecognition() {
+  const names = pool();
+  const others = S.lib[S.kind].map(c => c.case).filter(n => n !== D.case);
+  const fromPool = names.filter(n => n !== D.case).sort(() => Math.random() - .5);
+  const rest = others.filter(n => !fromPool.includes(n)).sort(() => Math.random() - .5);
+  const choices = [D.case, ...fromPool, ...rest].slice(0, 6).sort(() => Math.random() - .5);
+  const turn = [0, 90, 180, 270][Math.floor(Math.random() * 4)];
+  $("stage").innerHTML = `<img src="${img(S.kind, D.case, 220, false)}" style="transform: rotate(${turn}deg)" alt="" id="pic">
+    <div class="choices">${choices.map((n, i) => `<button data-n="${esc(n)}">${i + 1}. ${esc(n)}</button>`).join("")}</div>
+    <div class="note">Click the name, or press its number · the picture is turned by a random U turn</div>`;
+  const shownAt = () => D.shown;
+  $("pic").onload = () => { D.shown = performance.now(); };
+  D.shown = performance.now();
+  const answer = btn => {
+    if (!btn || D.answered) return;
+    D.answered = true;
+    const ms = performance.now() - shownAt(), ok = btn.dataset.n === D.case;
+    btn.classList.add(ok ? "right" : "wrong");
+    if (!ok) document.querySelector(`.choices button[data-n="${CSS.escape(D.case)}"]`).classList.add("right");
+    save({mode: "recognition", ms, ok, answer: btn.dataset.n});
+    D.timer = setTimeout(() => { D.answered = false; next(); }, ok ? 500 : 1600);
+  };
+  D.answered = false;
+  document.querySelectorAll(".choices button").forEach(b => b.onclick = () => answer(b));
+  D.key = e => { const k = +e.key; if (k >= 1 && k <= 6) answer(document.querySelectorAll(".choices button")[k - 1]); };
+}
+
+// Execution: set the case up on the cube, then hold space, let go to start, space to stop
+async function showExecution() {
+  const auf = ["", "U", "U2", "U'"][Math.floor(Math.random() * 4)];
+  const r = await (await fetch(`/api/practice/setup?kind=${S.kind}&case=${encodeURIComponent(D.case)}&auf=${encodeURIComponent(auf)}`)).json();
+  const alg = S.lib[S.kind].find(c => c.case === D.case).alg;
+  $("stage").innerHTML = `<div class="note">Hold the cube <b>yellow top, green front</b> (solved), then do:</div>
+    <div class="setup">${esc(r.setup)}</div>
+    <img src="${img(S.kind, D.case, 140)}" style="width:140px;height:140px" alt="">
+    <div><b>${esc(D.case)}</b> · <span class="alg">${esc(alg)}</span></div>
+    <div class="clock" id="clock">0.00</div>
+    <div class="note">Hold space until the time turns green, let go and do the alg, press space to stop · <a href="#" id="skip">another case</a></div>`;
+  D.phase = "idle";
+  $("skip").onclick = e => { e.preventDefault(); next(); };
+}
+function tick() {
+  if (D.phase !== "running") return;
+  $("clock").textContent = ((performance.now() - D.startAt) / 1000).toFixed(2);
+  requestAnimationFrame(tick);
+}
+document.addEventListener("keydown", e => {
+  if (S.tab !== "practice") return;
+  if (S.mode === "recognition") { D.key && D.key(e); return; }
+  if (e.code !== "Space") return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const clock = $("clock");
+  if (!clock) return;
+  if (D.phase === "running") {
+    const ms = performance.now() - D.startAt;
+    D.phase = "done";
+    clock.textContent = (ms / 1000).toFixed(2);
+    save({mode: "execution", ms, ok: true});
+    D.timer = setTimeout(next, 1200);
+  } else if (D.phase === "idle") {
+    D.phase = "holding"; D.downAt = performance.now(); clock.className = "clock hold";
+    D.timer = setTimeout(() => { if (D.phase === "holding") { D.phase = "ready"; clock.className = "clock ready"; } }, 300);
+  }
+});
+document.addEventListener("keyup", e => {
+  if (S.tab !== "practice" || S.mode !== "execution" || e.code !== "Space") return;
+  const clock = $("clock");
+  if (!clock) return;
+  if (D.phase === "ready") { D.phase = "running"; D.startAt = performance.now(); clock.className = "clock"; tick(); }
+  else if (D.phase === "holding") { D.phase = "idle"; clock.className = "clock"; clearTimeout(D.timer); }
+});
+function stopDrill() { clearTimeout(D.timer); D.phase = "idle"; D.key = null; }
+load().catch(() => { $("m").innerHTML = `<div class="empty">Could not load the cases.</div>`; });
+</script>
+</body>
+</html>

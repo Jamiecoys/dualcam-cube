@@ -60,12 +60,13 @@ def _pll_arrows(colours: np.ndarray) -> list[tuple[int, int]]:
     return out
 
 
-def case_svg(kind: str, name: str, size: int = 120) -> str | None:
-    """SVG picture of an OLL ("oll") or PLL ("pll") case by its name in cases.py (None: unknown name)."""
+def case_svg(kind: str, name: str, size: int = 120, arrows: bool = True) -> str | None:
+    """SVG picture of an OLL ("oll") or PLL ("pll") case by its name in cases.py (None: unknown name). Without
+    arrows, a PLL is told only by its side stickers (as in recognition practice)."""
     algs = OLL_ALGS if kind == "oll" else PLL_ALGS if kind == "pll" else {}
     if name not in algs:
         return None
-    return _svg(kind, algs[name], size)
+    return _svg(kind, algs[name], size, arrows)
 
 
 def pll_colours(alg: str) -> np.ndarray:
@@ -78,7 +79,7 @@ def pll_colours(alg: str) -> np.ndarray:
 
 
 @cache
-def _svg(kind: str, alg: str, size: int) -> str:
+def _svg(kind: str, alg: str, size: int, arrows: bool = True) -> str:
     colours = case_colours(alg) if kind == "oll" else pll_colours(alg)
     if kind == "oll":
         colours = np.where(colours == YELLOW, YELLOW, GREY)
@@ -100,7 +101,7 @@ def _svg(kind: str, alg: str, size: int) -> str:
         parts.append(rect(x, span, cell, strip, lay["front"][i]))
         parts.append(rect(0, x, strip, cell, lay["left"][i]))
         parts.append(rect(span, x, strip, cell, lay["right"][i]))
-    if kind == "pll":
+    if kind == "pll" and arrows:
         parts.append(
             '<defs><marker id="h" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" '
             'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker></defs>'

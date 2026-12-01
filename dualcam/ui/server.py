@@ -83,11 +83,42 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
     def analyse_page() -> str:
         return (STATIC / "analyse.html").read_text()
 
+    @app.get("/cases", response_class=HTMLResponse)
+    def cases_page() -> str:
+        return (STATIC / "cases.html").read_text()
+
+    @app.get("/api/cases")
+    def cases() -> dict:
+        from dualcam.analysis.library import case_library, read_practice
+        from dualcam.analysis.trends import solve_rows
+
+        return case_library(solve_rows(root), read_practice(root))
+
+    @app.get("/api/practice/setup")
+    def practice_setup(kind: str, case: str, auf: str = "") -> dict:
+        from dualcam.analysis.library import setup_for
+
+        if auf not in ("", "U", "U2", "U'"):
+            raise HTTPException(400, "auf must be one of U, U2, U'")
+        setup = setup_for(kind, case, auf)
+        if setup is None:
+            raise HTTPException(404, "no such case")
+        return {"setup": setup}
+
+    @app.post("/api/practice")
+    def practice(entry: dict) -> dict:
+        from dualcam.analysis.library import add_practice
+
+        try:
+            return add_practice(root, entry)
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.get("/api/case/{kind}/{name}.svg")
-    def case_picture(kind: str, name: str, size: int = 120) -> Response:
+    def case_picture(kind: str, name: str, size: int = 120, arrows: bool = True) -> Response:
         from dualcam.analysis.diagrams import case_svg
 
-        svg = case_svg(kind, name, max(16, min(size, 600)))
+        svg = case_svg(kind, name, max(16, min(size, 600)), arrows)
         if svg is None:
             raise HTTPException(404, "no such case")
         return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
