@@ -7,7 +7,8 @@ import numpy as np
 
 from dualcam.analysis.cases import name_oll, name_pll
 from dualcam.analysis.cfop import FACES, OPPOSITE, _perm, split
-from dualcam.decode.orientation import as_text, cuber_notation, hold_at, hold_spans, learn_camera
+from dualcam.cube.state import Cube
+from dualcam.decode.orientation import as_text, cuber_notation, hold_at, hold_spans, learn_camera, rotation_between
 from dualcam.decode.sequences import MOVES, token_name, tokens
 
 # A camera facing the cuber (the laptop's): the cuber's right is the camera's left, the cuber's front faces it
@@ -36,34 +37,92 @@ def camera_orientations(records: list[dict]) -> dict[int, list[tuple[float, np.n
 
 
 def holds_over_time(records: list[dict], hold: str, learn_from: tuple[float, float] | None) -> dict:
-    """Each camera's rotation, learnt over `learn_from` (ms) where the cube was held in `hold`, else assumed facing the
-    cuber; then the holds over time from every camera's frames."""
+    """Each camera's rotation, learnt over `learn_from` (ms) where the cube was held in `hold` (else assumed facing the
+    cuber); the camera whose orientation fits the known hold most consistently there drives the holds, the other only
+    fills stretches the first does not see (300 ms or more)."""
+    from dualcam.decode.orientation import ACCEPT, snap
+
     cams = camera_orientations(records)
-    ks = {}
+    ks, quality = {}, {}
     for c, samples in cams.items():
         k = None
         if learn_from is not None:
             lo, hi = learn_from
-            k = learn_camera([o for t, o in samples if lo <= t < hi], hold)
+            known = [o for t, o in samples if lo <= t < hi]
+            k = learn_camera(known, hold)
+            if k is not None:
+                quality[c] = float(np.mean([snap(k.T @ o)[1] < ACCEPT for o in known]))
         ks[c] = k if k is not None else FACING
-    merged = sorted(((t, ks[c].T @ o) for c, samples in cams.items() for t, o in samples), key=lambda x: x[0])
+        quality.setdefault(c, 0.0)
+    order = sorted(cams, key=lambda c: (-quality[c], c))
+    primary = order[0] if order else None
+    merged: list[tuple[float, np.ndarray]] = []
+    if primary is not None:
+        mine = [(t, ks[primary].T @ o) for t, o in cams[primary]]
+        times = np.array([t for t, _ in mine])
+        merged = list(mine)
+        for c in order[1:]:
+            for t, o in cams[c]:
+                near = times.size and np.min(np.abs(times - t)) < 300
+                if not near:
+                    merged.append((t, ks[c].T @ o))
+        merged.sort(key=lambda x: x[0])
     spans = hold_spans(merged, hold)
-    return {"cameras": {c: k.round(3).tolist() for c, k in ks.items()}, "spans": spans}
+    return {
+        "cameras": {c: k.round(3).tolist() for c, k in ks.items()},
+        "spans": spans,
+        "primary": primary,
+        "quality": quality,
+    }
+
+
+def simplify_timed(turns: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Face turns with times, merged as notation.simplify merges them (same layer across moves on one axis, which
+    commute): a merged turn takes the later time; turns that cancel go."""
+    axis = {"U": 0, "D": 0, "R": 1, "L": 1, "F": 2, "B": 2}
+    q = {"": 1, "2": 2, "'": 3}
+    out: list[list] = []  # [face, quarter turns, t]
+    for tok, t in turns:
+        f, n = tok[0], q[tok[1:]]
+        k = len(out) - 1
+        while k >= 0 and axis[out[k][0]] == axis[f] and out[k][0] != f:
+            k -= 1
+        if k >= 0 and out[k][0] == f and axis[out[k][0]] == axis[f]:
+            out[k][1] = (out[k][1] + n) % 4
+            out[k][2] = t
+            if out[k][1] == 0:
+                del out[k]
+        else:
+            out.append([f, n, t])
+    return [(f + {1: "", 2: "2", 3: "'"}[n], t) for f, n, t in out]
 
 
 def analyse(
-    records: list[dict], solve_part: dict, start_colours: np.ndarray, hold: str, learn_from: tuple[float, float] | None
+    records: list[dict],
+    solve_part: dict,
+    start_colours: np.ndarray,
+    hold: str,
+    learn_from: tuple[float, float] | None,
+    scramble: str = "",
 ) -> dict:
-    turns = face_turns(solve_part["moves"])
+    turns = simplify_timed(face_turns(solve_part["moves"]))
     holds = holds_over_time(records, hold, learn_from)
     spans = [s for s in holds["spans"] if s.end >= solve_part["start_ms"]] or holds["spans"][-1:]
     events = cuber_notation(turns, spans)
     stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
+    # The replay: the scramble in its hold, the rotation to the first hold of the solve, then the moves as written.
+    # It must end solved, whatever the holds found: checked here on the cube model (which matches cubing.js)
+    inspection = rotation_between(hold, spans[0].hold) if spans else ""
+    written = " ".join(e.token for e in events)
     out = {
         "cuber": as_text(events),
+        "inspection": inspection,
+        "replay_solves": Cube.solved().apply(f"{hold} {scramble} {inspection} {written}").is_solved(),
         "events": [{"t": e.t, "token": e.token, "kind": e.kind} for e in events],
         "hold_at_start": hold_at(spans, turns[0][1]) if turns else hold,
         "camera_rotations": holds["cameras"],
+        "orientation_camera": holds["primary"],
+        "orientation_quality": holds["quality"],
         "cfop": stages,
     }
     if stages.get("cross_face"):

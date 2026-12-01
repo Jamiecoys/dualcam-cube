@@ -165,35 +165,51 @@ def cuber_notation(turns: list[tuple[str, float]], spans: list[HoldSpan]) -> lis
         if rot:
             for r in rot.split():
                 events.append(Event(nxt.start, r, "rotation"))
-    events.sort(key=lambda e: e.t)
-    # Merges first (a turn may come just before its rotation), then everything left in time order
-    used: set[int] = set()
-    merged_events: list[Event] = []
-    for i, e in enumerate(events):
+    events.sort(key=lambda e: (e.t, e.kind == "rotation"))
+    # A rotation merges only with turns right next to it in the sequence (nothing in between), within TOGETHER ms:
+    # every turn keeps the hold it was named in, so the written moves stay equal to the decoded ones
+    out: list[Event] = []
+    i = 0
+    while i < len(events):
+        e = events[i]
         if e.kind != "rotation":
+            out.append(e)
+            i += 1
             continue
-        near = [j for j, x in enumerate(events) if j not in used and x.kind == "turn" and abs(x.t - e.t) <= TOGETHER]
-        near.sort(key=lambda j: abs(events[j].t - e.t))
-        # Two turns at the same moment (a slice in the colours' frame) first, then single turns, then other pairs
-        same_time = [p for p in _pairs(near[:4]) if events[p[0]].t == events[p[1]].t]
-        others = [p for p in _pairs(near[:4]) if p not in same_time]
-        merged = None
-        for group in [list(p) for p in same_time] + [[j] for j in near[:3]] + [list(p) for p in others]:
-            toks = " ".join(events[j].token for j in sorted(group))
-            for order in (f"{toks} {e.token}", f"{e.token} {toks}"):
-                c = _combined(order)
+        merged = False
+        # before it: two turns at one moment (a slice by colour), or one turn
+        for n in (2, 1):
+            prev = out[-n:] if len(out) >= n else []
+            if (
+                len(prev) == n
+                and all(p.kind == "turn" and e.t - p.t <= TOGETHER for p in prev)
+                and (n == 1 or prev[0].t == prev[1].t)
+            ):
+                c = _combined(" ".join(p.token for p in prev) + " " + e.token)
                 if c:
-                    merged = (group, c)
+                    t0 = prev[0].t
+                    del out[-n:]
+                    out.append(Event(t0, c, "turn"))
+                    merged = True
                     break
-            if merged:
-                break
-        if merged:
-            group, c = merged
-            used.update(group)
-            used.add(i)
-            merged_events.append(Event(min(events[j].t for j in group), c, "turn"))
-    out = [e for i, e in enumerate(events) if i not in used] + merged_events
-    out.sort(key=lambda e: e.t)
+        if not merged:
+            # after it
+            for n in (2, 1):
+                nxt = events[i + 1 : i + 1 + n]
+                if (
+                    len(nxt) == n
+                    and all(x.kind == "turn" and x.t - e.t <= TOGETHER for x in nxt)
+                    and (n == 1 or nxt[0].t == nxt[1].t)
+                ):
+                    c = _combined(e.token + " " + " ".join(x.token for x in nxt))
+                    if c:
+                        out.append(Event(nxt[0].t, c, "turn"))
+                        i += n
+                        merged = True
+                        break
+        if not merged:
+            out.append(e)
+        i += 1
     return out
 
 

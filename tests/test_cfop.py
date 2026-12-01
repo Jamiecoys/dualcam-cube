@@ -50,3 +50,13 @@ def test_cross_then_rest_with_times():
     assert sum(len(s["moves"]) for s in out["stages"]) == len(moves)
     assert out["total_ms"] == moves[-1][1]
     assert np.isclose(sum(s["time_ms"] for s in out["stages"]), moves[-1][1])
+
+
+def test_simplify_timed_keeps_times_and_state():
+    from dualcam.analysis.solve import simplify_timed
+
+    turns = [("R", 100.0), ("U", 200.0), ("U'", 250.0), ("R", 300.0), ("L", 350.0), ("R", 400.0), ("F", 500.0)]
+    got = simplify_timed(turns)
+    assert got == [("R'", 400.0), ("L", 350.0), ("F", 500.0)] or got == [("L", 350.0), ("R'", 400.0), ("F", 500.0)]
+    before = Cube.solved().apply(" ".join(t for t, _ in turns))
+    assert Cube.solved().apply(" ".join(t for t, _ in got)) == before

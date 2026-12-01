@@ -4,17 +4,23 @@ version = "0.0.1"
 description = "Rubik's Cube solve tracker using two cameras"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.165.0",
     "numpy>=2.0",
     "onnxruntime>=1.20",
     "opencv-python>=5.1.0.95",
     "pyobjc-framework-avfoundation>=13.1",
+    "uvicorn>=0.55.0",
 ]
 
 [project.scripts]
 dualcam = "dualcam.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8",
+    "ruff>=0.8",
+]
 
 [build-system]
 requires = ["hatchling"]

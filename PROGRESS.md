@@ -157,6 +157,58 @@ Coverage (250 ms windows, % of windows where the face was read):
   installing the `cubing` npm package was blocked by the permission check. Needs
   `cd scripts/cubingjs && npm install`.
 
+## Milestone 4: Two-camera decoder: works end to end; evaluation needs more recordings (2026-12-01)
+
+**Works**
+- numpy port of cubevision's beam decoder (`dualcam/decode/`): turn sequences with slices, readings merged per
+  camera, forward beam from the start state, backward beam from the end state, joined where they meet, bridged
+  across gaps (≤ 6 turns), "nothing moved" gates with a free decode as fallback.
+- Two cameras: weights and gates per camera; a camera that saw nothing move forbids turns across the other camera's
+  readings too; consecutive readings from different cameras allow at least one turn.
+- Session level (`dualcam decode`, `dualcam eval`): finds the hold the scramble was done in (24 tried), whether the
+  recording includes the scramble (starts solved), and when the scrambled state is shown (the pause before the solve);
+  decodes the scramble part and the solve part separately.
+- Orientation → the cuber's notation: each camera's rotation learnt during the scramble (hold known); the camera
+  whose orientation fits that hold best drives the holds (the other fills gaps); rotations between holds; a rotation
+  merged with adjacent turns into a wide move or slice. Checked: the written solve replays to solved (on the cube
+  model; property test on 20 random cases).
+- Tests: synthetic two-camera decodes recover 12-move scrambles exactly, move times within 100 ms.
+
+**Numbers** (session `20261201-161604`: solved → scramble → solve, scramble done holding **yellow top, green front**)
+
+| Cameras | Scramble part (19 moves, known) | Solve part |
+|---|---|---|
+| both | **exact** (edit distance 0), beams met, 77 % stickers agree | followed to solved, 69 moves, 79 % agree |
+| Mac only | **exact** (0) | not run yet |
+| iPhone only | not followed (62 off) | not run yet |
+
+- Hold found automatically (`x2 y2`, fit −3.3), scrambled state seen 24.0–28.25 s.
+- Decode time with beam 1024: ~2.5 min for 51 s of video (both parts, both cameras).
+- Session `155609` is not usable as ground truth (recording stopped before the scramble finished); session
+  `161226` (solve only) does not decode: its start state is not known (the cube may not have been in the scramble's
+  state when it started).
+
+**Not met yet: "on at least 5 real solves, both cameras clearly beat either alone"**
+- One ground-truth case so far, and on it the Mac camera alone is already exact: no evidence yet either way.
+- Needed: more recordings of *scramble + solve* (start solved), ideally with typed solutions, and harder cases.
+- Decoder output has cancelling pairs (R R') before simplification: misreads "explained" by a turn and its undo.
+  The move cost (1.8, cubevision's) was not tuned: one case is too few.
+
+## Milestone 5: CFOP analysis and replay: first version working (2026-12-01)
+
+- `dualcam/analysis/cfop.py`: cross (colour found, not assumed), 4 F2L pairs, OLL, PLL by simulating the solve;
+  per stage time, recognition (pause before), moves, TPS. On the session above: white cross, 69 moves, 21.19 s;
+  cross 2.90 s / F2L 3.33, 4.88, 4.47, 0.60 s / OLL 2.02 s / PLL 3.00 s.
+- `dualcam/analysis/cases.py`: OLL / PLL named by which of the cuber's **Cube Academy** algs solves the case (every
+  hold, every AUF). All 21 PLLs covered; their names settled by simulation against one standard alg per case (the
+  site's page order had 4 wrong). On the session above: OLL "T shape 2" = `R U R' U' R' F R F'`, PLL **Ub**; both
+  visible in the decoded moves.
+- `dualcam ui`: local page (FastAPI + cubing.js twisty-player): session history; both videos synced on the session
+  clock; 3D replay following the video (starts from the scramble in the cuber's hold, ends solved); moves in the
+  cuber's notation, click to seek; CFOP splits; OLL / PLL; how well each part was followed.
+- `dualcam analyse <session>` redoes notation / CFOP / cases from a saved decode (seconds, no decoding).
+- Not yet: optimal cross / F2L suggestions (optional item); OLL names only for the ~25 Cube Academy OLL algs read.
+
 ## Decisions (2026-12-01)
 
 - **Offline first.** Reconstruction runs after the solve from the saved videos; nothing needs to run live.

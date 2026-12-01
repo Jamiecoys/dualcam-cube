@@ -83,3 +83,33 @@ def test_rotation_alone_stays_a_rotation():
     spans = [HoldSpan("", 0, 1000), HoldSpan("y", 1500, 3000)]
     events = cuber_notation([("R", 500.0), ("U", 2500.0)], spans)
     assert [e.token for e in events] == ["R", "y", "U"] and as_text(events) == "R y U"
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_written_moves_always_replay_the_decoded_solve(seed):
+    """Whatever holds are found and whenever they change, the cuber's notation turns the same layers as the decoded
+    colour-frame moves: scramble in its hold, rotate to the first hold, play the written moves: solved."""
+    from dualcam.cube.state import Cube
+    from dualcam.decode.session import in_hold
+
+    rng = np.random.default_rng(seed)
+    faces = [f + a for f in "URFDLB" for a in ("", "2", "'")]
+    scramble = " ".join(faces[i] for i in rng.integers(0, 18, 15))
+    hold = holds()[rng.integers(24)]
+    colour = in_hold(scramble, hold)
+    solution = [m for m in reversed(colour)]
+    solution = [m[0] + {"": "'", "'": "", "2": "2"}[m[1:]] for m in solution]
+    # some turns at the same moment (slices by colour), times 100 ms apart otherwise
+    times, t = [], 1000.0
+    for _ in solution:
+        t += 0 if rng.random() < 0.15 else 100
+        times.append(t)
+    spans, start = [], 0.0
+    for _ in range(rng.integers(1, 6)):
+        h = holds()[rng.integers(24)]
+        spans.append(HoldSpan(h, start, start + 1))
+        start += rng.uniform(100, 600)
+    events = cuber_notation(list(zip(solution, times, strict=True)), spans)
+    inspection = rotation_between(hold, spans[0].hold)
+    written = " ".join(e.token for e in events)
+    assert Cube.solved().apply(f"{hold} {scramble} {inspection} {written}").is_solved()

@@ -187,7 +187,31 @@ def decode_session(
 
             learn = (0.0, split) if includes_scramble else None
             result["analysis"] = analyse(
-                records if cams is None else [r for r in records if r["cam"] in cams], asdict(part), a, hold, learn
+                records if cams is None else [r for r in records if r["cam"] in cams],
+                asdict(part),
+                a,
+                hold,
+                learn,
+                scramble,
             )
             progress(f"  solve as written: {result['analysis']['cuber']}")
+    return result
+
+
+def reanalyse(session: Path, progress=print) -> dict:
+    """Redo the solve's analysis (notation, CFOP, cases) from a saved moves.json, without decoding again."""
+    from dualcam.analysis.solve import analyse
+
+    result = json.loads((session / "moves.json").read_text())
+    solve = next((p for p in result["parts"] if p["name"] == "solve"), None)
+    if solve is None or not solve["met"]:
+        raise ValueError("no followed solve in this session's moves.json")
+    records = load_readings(session)
+    cams = result.get("cams")
+    if isinstance(cams, list):
+        records = [r for r in records if r["cam"] in cams]
+    start = scrambled(result["scramble"], result["hold"])
+    learn = (0.0, solve["start_ms"]) if result["includes_scramble"] else None
+    result["analysis"] = analyse(records, solve, start, result["hold"], learn, result["scramble"])
+    progress(f"  solve as written: {result['analysis']['cuber']}")
     return result

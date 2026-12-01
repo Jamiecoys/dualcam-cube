@@ -220,6 +220,29 @@ def _cmd_decode(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_analyse(args: argparse.Namespace) -> int:
+    import json
+
+    from dualcam.decode.session import reanalyse
+
+    if _session_arg(args.session) is None:
+        return 2
+    result = reanalyse(args.session)
+    (args.session / "moves.json").write_text(json.dumps(result, indent=2))
+    a = result["analysis"]
+    c = a["cfop"]
+    print(
+        f"  cross {c['cross_colour']}, {c['moves']} moves in {c['total_ms'] / 1000:.2f} s; "
+        f"OLL {a.get('oll_case')}, PLL {a.get('pll_case')}"
+    )
+    for st in c["stages"]:
+        print(
+            f"    {st['name']:6s} {st['time_ms'] / 1000:5.2f} s  recognition {st['recognition_ms'] / 1000:4.2f} s  "
+            f"{len(st['moves']):2d} moves  {st['tps']:.2f} tps"
+        )
+    return 0
+
+
 def _cmd_eval(args: argparse.Namespace) -> int:
     """Decode the scramble part three ways (both cameras, each alone) and compare with the scramble."""
     import json
@@ -247,6 +270,22 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     for r in rows:
         ed = "" if r["edit_distance"] is None else str(r["edit_distance"])
         print(f"  {r['cams']:7s}  {r['name']:9s}  {r['met']!s:5s}  {r['agreement']:9.2f}  {r['moves']:5d}  {ed}")
+    return 0
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from dualcam.ui.server import create_app
+
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"DualCam Cube at {url} (ctrl-C to stop)")
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run(create_app(args.root), host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 
 
@@ -302,6 +341,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dir", type=Path, default=m.DEFAULT_DIR)
     s.add_argument("--device", choices=["auto", "cpu", "coreml"], default="auto")
     s.set_defaults(func=_cmd_models)
+    an = sub.add_parser("analyse", help="redo a decoded solve's notation, CFOP split and cases (no decoding)")
+    an.add_argument("session", type=Path)
+    an.set_defaults(func=_cmd_analyse)
+    u = sub.add_parser("ui", help="open the replay app in the browser (local only)")
+    u.add_argument("--root", type=Path, default=Path("data/sessions"))
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--no-browser", action="store_true")
+    u.set_defaults(func=_cmd_ui)
     args = p.parse_args(argv)
     try:
         return args.func(args)

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualCam Cube</title>
+<script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+    --accent: #2f6fdf; --accent-soft: #e6eefc; --good: #1f8a4c; --warn: #b5671b;
+    --stage-cross: #8e5bd0; --stage-f2l: #2f6fdf; --stage-oll: #d9a400; --stage-pll: #1f8a4c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #f2f2f4; --muted: #9a9aa2; --line: #303035;
+            --accent: #6f9ef0; --accent-soft: #24304a; --good: #4fc27f; --warn: #e3a05a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  header span { color: var(--muted); }
+  main { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 50px); }
+  nav { border-right: 1px solid var(--line); overflow-y: auto; }
+  nav button { display: block; width: 100%; text-align: left; padding: 10px 16px; border: 0;
+               border-bottom: 1px solid var(--line); background: none; color: inherit; cursor: pointer; font: inherit; }
+  nav button:hover { background: var(--accent-soft); }
+  nav button.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+  nav .when { font-weight: 600; }
+  nav .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  section { padding: 18px 22px; overflow: auto; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  .stage-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
+  video { width: 100%; border-radius: 6px; background: #000; display: block; }
+  twisty-player { width: 100%; height: 260px; }
+  .controls { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  .controls button { border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px;
+                     padding: 5px 12px; cursor: pointer; font: inherit; }
+  .controls input[type=range] { flex: 1; min-width: 160px; }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 90px; text-align: right; }
+  .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stats div span { display: block; color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .moves { display: flex; flex-wrap: wrap; gap: 3px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .mv { padding: 1px 5px; border-radius: 4px; cursor: pointer; }
+  .mv:hover { background: var(--accent-soft); }
+  .mv.rot { color: var(--muted); font-style: italic; }
+  .mv.done { opacity: 0.45; }
+  .mv.now { background: var(--accent); color: #fff; opacity: 1; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--accent-soft); }
+  .warn { color: var(--warn); }
+  @media (max-width: 1100px) { .stage-row { grid-template-columns: 1fr 1fr; } .stage-row .cube { grid-column: span 2; } }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } nav { max-height: 180px; border-right: 0; }
+                               .stage-row { grid-template-columns: 1fr; } .stage-row .cube { grid-column: auto; } }
+</style>
+</head>
+<body>
+<header><h1>DualCam Cube</h1><span>solves reconstructed from two cameras</span></header>
+<main>
+  <nav id="list"></nav>
+  <section id="view"><div class="empty">Pick a session on the left.</div></section>
+</main>
+<script>
+const STAGE_COLOUR = n => n === "cross" ? "var(--stage-cross)" : n.startsWith("F2L") ? "var(--stage-f2l)"
+  : n === "OLL" ? "var(--stage-oll)" : "var(--stage-pll)";
+const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+async function loadList() {
+  const sessions = await (await fetch("/api/sessions")).json();
+  const nav = document.getElementById("list");
+  if (!sessions.length) { nav.innerHTML = '<div class="empty">No sessions yet. Record one with dualcam record.</div>'; return; }
+  nav.innerHTML = sessions.map(s => {
+    const when = s.id.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2 $4:$5");
+    const what = s.decoded && s.solve_ms != null ? `${fmt(s.solve_ms)} · ${s.moves ?? "?"} moves${s.pll ? " · " + esc(s.pll) : ""}`
+      : s.decoded ? "decoded, solve not followed" : s.read ? "read, not decoded" : "recorded";
+    return `<button data-id="${esc(s.id)}"><div class="when">${when}</div><div class="meta">${what}</div></button>`;
+  }).join("");
+  nav.querySelectorAll("button").forEach(b => b.onclick = () => show(b.dataset.id));
+  const first = sessions.find(s => s.decoded) || sessions[0];
+  show(first.id);
+}
+
+let state = null;
+
+async function show(id) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.id === id));
+  const data = await (await fetch(`/api/sessions/${id}`)).json();
+  const view = document.getElementById("view");
+  const d = data.decode, a = d && d.analysis;
+  const vid = c => `/api/sessions/${id}/video/cam${c}.mp4`;
+  view.innerHTML = `
+    <div class="stats">
+      <div><span>Solve</span><div class="big">${a ? fmt(a.cfop.total_ms) : "–"}</div></div>
+      <div><span>Moves</span><div class="big">${a ? a.cfop.moves : "–"}</div></div>
+      <div><span>TPS</span><div class="big">${a && a.cfop.total_ms ? (a.cfop.moves / a.cfop.total_ms * 1000).toFixed(2) : "–"}</div></div>
+      <div><span>Cross</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.cfop.cross_colour) : "–"}</div></div>
+      <div><span>OLL</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.oll_case ?? "?") : "–"}</div></div>
+      <div><span>PLL</span><div class="big" style="font-size:18px;padding-top:8px">${a ? esc(a.pll_case ?? "?") : "–"}</div></div>
+    </div>
+    <div class="stage-row">
+      <div class="card"><h2>Mac camera</h2><video id="v0" src="${vid(0)}" muted playsinline preload="auto"></video></div>
+      <div class="card"><h2>iPhone</h2><video id="v1" src="${vid(1)}" muted playsinline preload="auto"></video></div>
+      <div class="card cube"><h2>Replay</h2><twisty-player id="cube" control-panel="none" background="none"
+        hint-facelets="none" experimental-setup-anchor="start"></twisty-player></div>
+    </div>
+    <div class="controls">
+      <button id="play">Play</button><button id="slow">½×</button>
+      <input id="seek" type="range" min="0" max="1000" value="0"><span class="time" id="clock">0.00 s</span>
+    </div>
+    ${a ? `<div class="card"><h2>Moves</h2><div class="moves" id="moves"></div>
+      <div class="note">Click a move to jump there. Rotations in grey; wide moves and slices come from the cube's orientation in the videos.</div></div>
+      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><table id="stages"></table></div>`
+      : `<div class="card empty">${d ? "The solve could not be followed from start to end in this session."
+          : "Not decoded yet: run <code>dualcam read</code> then <code>dualcam decode</code> on this session."}</div>`}
+    ${d ? `<div class="note">Scramble: ${esc(data.meta.scramble)} · hold ${esc(d.hold || "white top, green front")}
+      ${d.parts.map(p => ` · ${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join("")}</div>` : ""}
+  `;
+  state = { data, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a ? a.events : [], speed: 1 };
+  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
+  const cube = document.getElementById("cube");
+  // Set nothing on the player before cubing.js defines it: a property set too early hides the real setter
+  await customElements.whenDefined("twisty-player");
+  if (d && d.replay) {
+    cube.experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection}`;
+  }
+  if (a) {
+    document.getElementById("moves").innerHTML = state.events.map((e, i) =>
+      `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-i="${i}" title="${fmt(e.t)}">${esc(e.token)}</span>`).join("");
+    document.querySelectorAll(".mv").forEach(m => m.onclick = () => seekTo(state.events[+m.dataset.i].t - 150));
+    const rows = a.cfop.stages.map(s => `<tr><td><span class="dot" style="background:${STAGE_COLOUR(s.name)}"></span>${esc(s.name)}</td>
+      <td class="num">${fmt(s.time_ms)}</td><td class="num">${fmt(s.recognition_ms)}</td><td class="num">${s.moves.length}</td>
+      <td class="num">${s.tps ? s.tps.toFixed(2) : "–"}</td></tr>`).join("");
+    document.getElementById("stages").innerHTML = `<tr><th>Stage</th><th class="num">Time</th><th class="num">Recognition</th>
+      <th class="num">Moves</th><th class="num">TPS</th></tr>${rows}`;
+  }
+  const end = state.ts0.length ? state.ts0[state.ts0.length - 1] : 0;
+  const seek = document.getElementById("seek");
+  seek.max = Math.round(end);
+  seek.oninput = () => seekTo(+seek.value);
+  document.getElementById("play").onclick = () => {
+    if (v0.paused) { v0.playbackRate = v1.playbackRate = state.speed; v0.play(); v1.play(); } else { v0.pause(); v1.pause(); }
+  };
+  document.getElementById("slow").onclick = e => {
+    state.speed = state.speed === 1 ? 0.5 : state.speed === 0.5 ? 0.25 : 1;
+    e.target.textContent = state.speed === 1 ? "½×" : state.speed === 0.5 ? "¼×" : "1×";
+    v0.playbackRate = v1.playbackRate = state.speed;
+  };
+  v0.onplay = () => document.getElementById("play").textContent = "Pause";
+  v0.onpause = () => document.getElementById("play").textContent = "Play";
+  v0.ontimeupdate = tick;
+  tick();
+}
+
+// Session time (ms) of a video position, and back: frame k of the video is row k of its timestamps
+const frameOf = (video, ts) => Math.min(ts.length - 1, Math.max(0, Math.floor(video.currentTime * 30)));
+function timeOf(video, ts) { return ts.length ? ts[frameOf(video, ts)] : 0; }
+function videoTimeAt(ts, t) {
+  let lo = 0, hi = ts.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] < t) lo = mid + 1; else hi = mid; }
+  return (lo + 0.5) / 30;
+}
+
+function seekTo(t) {
+  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
+  v0.currentTime = videoTimeAt(state.ts0, t);
+  v1.currentTime = videoTimeAt(state.ts1, t);
+  tick();
+}
+
+let lastShown = -2;
+function tick() {
+  if (!state) return;
+  const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
+  const t = timeOf(v0, state.ts0);
+  // keep the iPhone video on the Mac's clock
+  const want = videoTimeAt(state.ts1, t);
+  if (v1 && Math.abs(v1.currentTime - want) > 0.08) v1.currentTime = want;
+  document.getElementById("clock").textContent = fmt(t);
+  document.getElementById("seek").value = Math.round(t);
+  const done = state.events.filter(e => e.t <= t).length;
+  if (done !== lastShown) {
+    lastShown = done;
+    const cube = document.getElementById("cube");
+    if (cube) { cube.alg = state.events.slice(0, done).map(e => e.token).join(" "); cube.timestamp = "end"; }
+    document.querySelectorAll(".mv").forEach((m, i) => {
+      m.classList.toggle("done", i < done - 1); m.classList.toggle("now", i === done - 1);
+    });
+  }
+  if (!v0.paused) requestAnimationFrame(tick);
+}
+
+loadList();
+</script>
+</body>
+</html>
