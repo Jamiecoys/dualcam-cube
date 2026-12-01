@@ -41,6 +41,8 @@
   .stats div span { display: block; color: var(--muted); font-size: 12px; }
   .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .mid { font-size: 17px; font-weight: 600; }
+  .caseline { display: flex; align-items: center; gap: 8px; }
+  img.case { vertical-align: middle; margin-right: 6px; border-radius: 4px; flex: none; }
   /* player */
   .player { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 12px; }
   .videos { position: relative; }
@@ -121,6 +123,9 @@
   <section id="view"><div class="empty">Pick a solve on the left.</div></section>
 </main>
 <script>
+// A case's picture (top view, yellow top) next to its name; nothing for a skip or an unknown case
+const caseImg = (kind, name, px = 44) => name && name !== "skip" && name !== "?"
+  ? `<img class="case" src="/api/case/${kind}/${encodeURIComponent(name)}.svg?size=${px * 2}" width="${px}" height="${px}" alt="" title="${esc(name)}" onerror="this.remove()">` : "";
 const COL = n => n === "cross" ? "var(--cross)" : n.startsWith("F2L") ? "var(--f2l)" : n === "OLL" ? "var(--oll)" : "var(--pll)";
 const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -159,8 +164,8 @@ async function show(id) {
       <div><span>Moves</span><div class="big">${a.cfop.moves}</div></div>
       <div><span>TPS</span><div class="big">${(a.cfop.moves / a.cfop.total_ms * 1000).toFixed(2)}</div></div>
       <div><span>Cross</span><div class="mid">${esc(labels.cross && labels.cross !== "cross" ? labels.cross : a.cfop.cross_colour)}</div></div>
-      <div><span>OLL</span><div class="mid">${esc(labels.OLL && labels.OLL.includes("skip") ? "skip" : a.oll_case ?? "?")}</div></div>
-      <div><span>PLL</span><div class="mid">${esc(labels.PLL && labels.PLL.includes("skip") ? "skip" : a.pll_case ?? "?")}</div></div>
+      <div><span>OLL</span><div class="mid caseline">${(o => caseImg("oll", o) + esc(o))(labels.OLL && labels.OLL.includes("skip") ? "skip" : a.oll_case ?? "?")}</div></div>
+      <div><span>PLL</span><div class="mid caseline">${(o => caseImg("pll", o) + esc(o))(labels.PLL && labels.PLL.includes("skip") ? "skip" : a.pll_case ?? "?")}</div></div>
     </div>
     <div class="player">
       <div class="videos" id="videos">
@@ -278,7 +283,7 @@ function buildSteps() {
     }).join("");
     return `<div class="step" id="step${i}"><div class="head" data-i="${i}">
         <div class="name"><span class="dot" style="background:${COL(s.name)}"></span>${esc(P.details[i]?.title || s.name)}</div>
-        <div class="nums">${[label, caseName].filter(Boolean).map(esc).join(" · ")}${label || caseName ? "<br>" : ""}${fmt(s.time_ms)} · look ${fmt(s.recognition_ms)} · ${s.moves.length} moves${s.tps ? " · " + s.tps.toFixed(1) + " tps" : ""}</div></div>
+        <div class="nums">${caseName ? caseImg(s.name.toLowerCase(), caseName, 36) : ""}${[label, caseName].filter(Boolean).map(esc).join(" · ")}${label || caseName ? "<br>" : ""}${fmt(s.time_ms)} · look ${fmt(s.recognition_ms)} · ${s.moves.length} moves${s.tps ? " · " + s.tps.toFixed(1) + " tps" : ""}</div></div>
       <div class="mvs">${chips || '<span class="note">nothing to do (skip)</span>'}</div></div>`;
   }).join("");
   document.querySelectorAll(".step .head").forEach(h => h.onclick = () => gotoStep(+h.dataset.i));

@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 STATIC = Path(__file__).parent / "static"
 _SESSION_ID = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
@@ -82,6 +82,15 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
     @app.get("/analyse", response_class=HTMLResponse)
     def analyse_page() -> str:
         return (STATIC / "analyse.html").read_text()
+
+    @app.get("/api/case/{kind}/{name}.svg")
+    def case_picture(kind: str, name: str, size: int = 120) -> Response:
+        from dualcam.analysis.diagrams import case_svg
+
+        svg = case_svg(kind, name, max(16, min(size, 600)))
+        if svg is None:
+            raise HTTPException(404, "no such case")
+        return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/api/analysis")
     def analysis() -> dict:
