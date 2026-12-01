@@ -251,13 +251,31 @@ Changes made by Gemini (reviewed, committed with this note):
 - **Persistent processing worker** (`dualcam/ui/worker.py`, `jobs.py`): models stay loaded between solves. Fixed:
   stray prints now go to stderr so they can't break the JSON replies (test `tests/test_worker.py`).
 - **PLL skip with an AUF** named "skip" (with test). Scramble mismatch flagged on timer-only recordings.
-- **Still to validate:**
-  1. Reader shortcuts in `read_session.py` / `follow.py` (detector every 4th frame with box interpolation, reader
-     skipped on still frames, sequential reading with one shared model): re-read of 161604 into the scratchpad was
-     running; compare its scramble part (should stay exact) and speed with the old numbers.
-  2. Relaxed still gate in `decoder.py::_plan` (a camera's "nothing moved" ignored if the other camera has any reading
-     in between not marked still, which is almost always): decode the 4 ground-truth scramble parts (161604, 173029,
-     173150, 173422; holds x2 y2, y', '', '') with and without it.
+- **Validated (2026-12-01, later):**
+  1. Reader shortcuts (detector every 4th frame, reader skipped on still frames, one shared model): re-read of 161604
+     in ~3.5 min (3058 frames, ~14 fps vs 4.8-6.4 before); scramble part still **exact** (both cameras and Mac
+     alone), solve followed (69 moves, 78 % agree); coverage unchanged (Mac usable 78.9 → 79.4 %, iPhone 51.6 → 51.1 %).
+     Checked with motion ≤ 0.008 and ≤ 3 skips; Gemini has since loosened that (0.022, 6 skips, uncommitted, with a
+     CoreML model cache): **re-check the 161604 scramble part after those changes.**
+  2. Relaxed still gate: identical on all 12 decodes (4 ground-truth scrambles × both / Mac / iPhone): harmless, no
+     gain shown yet. (In this run 161604 Mac-only was 18 off with default options, not exact as in the eval table.)
+
+## Wishlist features (2026-12-01, evening)
+
+- **Case pictures** (`analysis/diagrams.py`, `/api/case/{oll|pll}/{name}.svg`): top view, yellow top / green front,
+  set up by undoing the cuber's alg; PLL arrows (U turn after the alg chosen to leave fewest pieces moving); every
+  picture names back to its own case (21 PLL, 57 OLL). Shown next to case names on the solve page.
+- **Last layer per look** (`analysis/lastlayer.py`, `analysis.last_layer`): 2-look split at the longest pause after
+  the first look's goal; each look's case, shape (dot / L / line, headlights / diagonal) and verdict: clean (also
+  another of the cuber's algs, either hand), several algs, wrong alg then a fix, slip (or misread), not one of the
+  cuber's algs. Compared as centre-frame face turns in every hold, so notation off by a rotation does not matter.
+  On 8 real solves 13 of 16 looks are the cuber's alg; a left-hand Sune for Anti-Sune recognised.
+- **Cases page** (`/cases`, `analysis/library.py`): library of all cases with stats from solves and practice;
+  trainer: recognition (picture at a random U turn, no arrows, pick the name) and execution (face-turn setup, space
+  timer); results in `data/practice.jsonl`.
+- **Replay options**: full colour, animated moves (`experimentalAddMove`), follow camera. Not checked in a browser.
+- **Not done: WCA random-state scrambles**: need a two-phase solver; `uv add kociemba` was blocked by the
+  permission check (needs the user's OK), else write one in numpy.
 
 Other open items: calibrate the iPhone (button); notation sometimes uses B where U was turned (hold tracking off by a
 rotation on some older recordings); app restart doesn't always stop leftover processing (pkill pattern; now also
