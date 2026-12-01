@@ -110,6 +110,7 @@ def analyse(
     learn_from: tuple[float, float] | None,
     scramble: str = "",
     saved: dict[int, np.ndarray] | None = None,
+    extra_algs: dict | None = None,
 ) -> dict:
     turns = simplify_timed(face_turns(solve_part["moves"]))
     holds = holds_over_time(records, hold, learn_from, saved)
@@ -149,7 +150,7 @@ def analyse(
         out["step_labels"] = step_labels(start_colours, stages)
         from dualcam.analysis.lastlayer import last_layer
 
-        out["last_layer"] = last_layer(start_colours, stages, turns)
+        out["last_layer"] = last_layer(start_colours, stages, turns, extra_algs)
         from dualcam.analysis.coach import coach_solve, gaps
 
         pause_list = gaps([t for _, t in turns], [st["start_ms"] for st in stages["stages"] if st["moves"]])

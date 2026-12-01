@@ -89,10 +89,46 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
 
     @app.get("/api/cases")
     def cases() -> dict:
-        from dualcam.analysis.library import case_library, read_practice
+        from dualcam.analysis.library import case_library, read_practice, user_algs
         from dualcam.analysis.trends import solve_rows
 
-        return case_library(solve_rows(root), read_practice(root))
+        return case_library(solve_rows(root), read_practice(root), user_algs(root))
+
+    @app.post("/api/algs")
+    def add_case_alg(entry: dict) -> dict:
+        from dualcam.analysis.library import add_alg
+
+        kind, case = str(entry.get("kind", "")).upper(), str(entry.get("case", ""))
+        try:
+            data = add_alg(root, kind, case, str(entry.get("alg", "")))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"algs": data, "reanalysed": _reanalyse_case(kind, case)}
+
+    @app.post("/api/algs/remove")
+    def remove_case_alg(entry: dict) -> dict:
+        from dualcam.analysis.library import remove_alg
+
+        kind, case = str(entry.get("kind", "")).upper(), str(entry.get("case", ""))
+        data = remove_alg(root, kind, case, str(entry.get("alg", "")))
+        return {"algs": data, "reanalysed": _reanalyse_case(kind, case)}
+
+    def _reanalyse_case(kind: str, case: str) -> int:
+        """Redo the analysis of the solves where this case came up, so their verdicts use the algs as they are now."""
+        from dualcam.analysis.trends import solve_rows
+        from dualcam.decode.session import reanalyse
+
+        n = 0
+        for r in solve_rows(root):
+            if r["a"].get(f"{kind.lower()}_case") != case:
+                continue
+            path = _session_dir(root, r["id"])
+            try:
+                (path / "moves.json").write_text(json.dumps(reanalyse(path, progress=lambda *a: None), indent=2))
+                n += 1
+            except (ValueError, OSError):
+                continue
+        return n
 
     @app.get("/api/practice/setup")
     def practice_setup(kind: str, case: str, auf: str = "") -> dict:

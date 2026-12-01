@@ -38,6 +38,14 @@
   .case h3 { margin: 0; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
   .case h3 label { font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
   .alg { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 2px 0 6px; }
+  .alg.mine { color: var(--ink); }
+  .alg .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
+  .addalg { display: flex; gap: 4px; flex-wrap: wrap; margin: 2px 0 6px; }
+  .addalg input { flex: 1; min-width: 0; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 6px;
+                  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .addalg .btn { padding: 3px 8px; font-size: 12px; }
+  .addalg .err { flex-basis: 100%; color: var(--bad); font-size: 12px; }
+  .addalg .err:empty { display: none; }
   .nums { display: grid; grid-template-columns: auto auto; gap: 0 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .nums span:nth-child(odd) { color: var(--muted); }
   .chip { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 11px; margin: 4px 4px 0 0; }
@@ -118,6 +126,18 @@ function renderLibrary() {
     <div class="grid">${cases.map(c => caseCard(c)).join("")}</div>`;
   bindKind(renderLibrary);
   $("sort").onchange = e => { S.sort = e.target.value; store.set("sort", S.sort); renderLibrary(); };
+  document.querySelectorAll("form.addalg").forEach(f => f.onsubmit = async e => {
+    e.preventDefault();
+    const alg = f.alg.value.trim();
+    if (!alg) return;
+    const r = await fetch("/api/algs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind: S.kind, case: f.dataset.case, alg})});
+    if (!r.ok) { f.querySelector(".err").textContent = (await r.json()).detail || "Could not add that alg."; return; }
+    await load();
+  });
+  document.querySelectorAll("button[data-del]").forEach(b => b.onclick = async () => {
+    await fetch("/api/algs/remove", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind: S.kind, case: b.dataset.case, alg: b.dataset.del})});
+    await load();
+  });
   document.querySelectorAll("input[data-pick]").forEach(cb => cb.onchange = () => {
     cb.checked ? S.picked.add(cb.dataset.pick) : S.picked.delete(cb.dataset.pick);
     store.set("picked", [...S.picked]);
@@ -131,6 +151,8 @@ function caseCard(c) {
     <img src="${img(S.kind, c.case, 84)}" alt="">
     <div><h3><span>${esc(c.case)}</span><label><input type="checkbox" data-pick="${esc(key)}" ${S.picked.has(key) ? "checked" : ""}> practise</label></h3>
       <div class="alg">${esc(c.alg)}</div>
+      ${c.extra_algs.map(x => `<div class="alg mine">${esc(x)} <button class="x" data-del="${esc(x)}" data-case="${esc(c.case)}" title="Remove this alg">×</button></div>`).join("")}
+      <form class="addalg" data-case="${esc(c.case)}"><input name="alg" placeholder="add your own alg…" autocomplete="off" spellcheck="false"><button class="btn" title="Checked on the cube model before it is saved">Add</button><div class="err"></div></form>
       <div class="nums">
         <span>In solves</span><span>${c.n ? c.n + "×" : "not yet"}</span>
         ${c.n ? `<span>Recognition</span><span>${fmt(c.look)}</span><span>Execution</span><span>${fmt(c.exec)}</span><span>Best</span><span>${fmt(c.best)}</span>` : ""}
@@ -223,7 +245,8 @@ function showRecognition() {
 async function showExecution() {
   const auf = ["", "U", "U2", "U'"][Math.floor(Math.random() * 4)];
   const r = await (await fetch(`/api/practice/setup?kind=${S.kind}&case=${encodeURIComponent(D.case)}&auf=${encodeURIComponent(auf)}`)).json();
-  const alg = S.lib[S.kind].find(c => c.case === D.case).alg;
+  const entry = S.lib[S.kind].find(c => c.case === D.case);
+  const alg = [entry.alg, ...entry.extra_algs].join("  ·  ");
   $("stage").innerHTML = `<div class="note">Hold the cube <b>yellow top, green front</b> (solved), then do:</div>
     <div class="setup">${esc(r.setup)}</div>
     <img src="${img(S.kind, D.case, 140)}" style="width:140px;height:140px" alt="">

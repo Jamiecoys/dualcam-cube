@@ -293,6 +293,7 @@ def decode_session(
                 learn,
                 scramble,
                 saved,
+                _user_algs(session),
             )
             if learn:  # a scramble watched in a known hold: keep its camera rotations for timer-only recordings
                 _keep_calibration(session, meta, result["analysis"])
@@ -329,6 +330,13 @@ def _keep_calibration(session: Path, meta: dict, analysis: dict, min_quality: fl
         calibration.save(session.parent, good, f"scramble in {session.name}")
 
 
+def _user_algs(session: Path) -> dict:
+    """The algs the cuber added in the cases library (kept next to the sessions folder)."""
+    from dualcam.analysis.library import user_algs
+
+    return user_algs(session.parent)
+
+
 def reanalyse(session: Path, progress=print) -> dict:
     """Redo the solve's analysis (notation, CFOP, cases) from a saved moves.json, without decoding again."""
     from dualcam.analysis.solve import analyse
@@ -345,7 +353,14 @@ def reanalyse(session: Path, progress=print) -> dict:
     start = scrambled(result["scramble"], result["hold"])
     learn = (0.0, solve["start_ms"]) if result["includes_scramble"] else None
     result["analysis"] = analyse(
-        records, solve, start, result["hold"], learn, result["scramble"], _saved_calibration(session, meta)
+        records,
+        solve,
+        start,
+        result["hold"],
+        learn,
+        result["scramble"],
+        _saved_calibration(session, meta),
+        _user_algs(session),
     )
     progress(f"  solve as written: {result['analysis']['cuber']}")
     return result

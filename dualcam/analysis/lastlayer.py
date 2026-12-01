@@ -124,23 +124,32 @@ def _to_u_top(last: str) -> dict[str, str]:
     raise ValueError(last)
 
 
-def _score(done: list[str], alg: str) -> tuple[int, bool]:
-    """Turns between the done look and the alg (either hand), and whether the closer one is the mirror."""
-    return min((_distance(done, list(f)), m) for m in (False, True) for f in _alg_forms(alg, m))
+Algs = dict[str, str | list[str]]  # case → the cuber's alg, or several (the main one first)
 
 
-def _prefix(done: list[str], alg: str) -> tuple[int, bool] | None:
-    """If the look starts with the whole alg (either hand) and goes on: (turns after it, mirrored)."""
-    for m in (False, True):
-        for f in _alg_forms(alg, m):
+def _each(v: str | list[str]) -> list[str]:
+    return [v] if isinstance(v, str) else list(v)
+
+
+def _score(done: list[str], alg: str | list[str]) -> tuple[int, bool, str]:
+    """Turns between the done look and the closest of the case's algs (either hand): (turns, mirrored, that alg)."""
+    return min((_distance(done, list(f)), m, a) for a in _each(alg) for m in (False, True) for f in _alg_forms(a, m))
+
+
+def _prefix(done: list[str], alg: str | list[str]) -> tuple[int, bool] | None:
+    """If the look starts with a whole alg of the case (either hand) and goes on: (turns after it, mirrored)."""
+    for m, a in ((m, a) for a in _each(alg) for m in (False, True)):
+        for f in _alg_forms(a, m):
             if len(done) > len(f) and tuple(done[: len(f)]) == f:
                 return len(done) - len(f), m
     return None
 
 
-def _sequence(done: list[str], algs: dict[str, str]) -> list[tuple[str, bool]] | None:
+def _sequence(done: list[str], algs: Algs) -> list[tuple[str, bool]] | None:
     """The look as two or more of the cuber's algs in a row (U turns between them free), fewest algs; None if not."""
-    forms = [(name, m, f) for name, alg in algs.items() for m in (False, True) for f in _alg_forms(alg, m)]
+    forms = [
+        (name, m, f) for name, v in algs.items() for a in _each(v) for m in (False, True) for f in _alg_forms(a, m)
+    ]
     best: dict[int, list[tuple[str, bool]]] = {0: []}
     for i in range(len(done) + 1):
         if i not in best:
@@ -160,14 +169,16 @@ def _sequence(done: list[str], algs: dict[str, str]) -> list[tuple[str, bool]] |
     return seq if seq and len(seq) >= 2 else None
 
 
-def judge(done_turns: list[str], last: str, case: str | None, algs: dict[str, str]) -> dict:
+def judge(done_turns: list[str], last: str, case: str | None, algs: Algs) -> dict:
     """Compare one look's face turns (centres' frame) with the cuber's algs; `case`: the case it was."""
     relabel = _to_u_top(last)
     core = _canon([(relabel[t[0]], {"": 1, "2": 2, "'": 3}[t[1:]]) for t in done_turns], "U")
     scored = sorted((*_score(core, alg), name) for name, alg in algs.items())
-    best_d, best_m, best = scored[0]
-    own_d, own_m = _score(core, algs[case]) if case in algs else (None, False)
-    out = {"case": case, "alg": algs.get(case or ""), "turns": len(core)}
+    best_d, best_m, best_alg, best = scored[0]
+    own_d, own_m, own_alg = _score(core, algs[case]) if case in algs else (None, False, None)
+    # the case's alg shown: the one matched (one of several), else its main one
+    out = {"case": case, "alg": own_alg if own_d == 0 else _each(algs[case])[0] if case in algs else None}
+    out["turns"] = len(core)
 
     def hand(m: bool) -> str:
         return " mirrored (other hand)" if m else ""
@@ -175,7 +186,14 @@ def judge(done_turns: list[str], last: str, case: str | None, algs: dict[str, st
     if own_d == 0:
         return {**out, "verdict": "clean", "mirrored": own_m, "text": f"your alg{hand(own_m)}"}
     if best_d == 0:  # another of the cuber's algs that solves this case too (e.g. a left-hand Sune for Anti-Sune)
-        return {**out, "verdict": "clean", "via": best, "mirrored": best_m, "text": f"your {best} alg{hand(best_m)}"}
+        return {
+            **out,
+            "verdict": "clean",
+            "via": best,
+            "via_alg": best_alg,
+            "mirrored": best_m,
+            "text": f"your {best} alg{hand(best_m)}",
+        }
     if (seq := _sequence(core, algs)) is not None:
         names = ", then ".join(f"your {n} alg{hand(m)}" for n, m in seq)
         return {**out, "verdict": "several algs", "sequence": [n for n, _ in seq], "text": names}
@@ -190,7 +208,7 @@ def judge(done_turns: list[str], last: str, case: str | None, algs: dict[str, st
                 "extra": extra,
                 "text": f"did your {name} alg{hand(m)} first, then {extra} turns to fix it",
             }
-    own_len = len(_alg_forms(algs[case])[0]) if case in algs else 0
+    own_len = min(len(_alg_forms(a)[0]) for a in _each(algs[case])) if case in algs else 0
     if own_d is not None and own_d <= max(2, own_len // 4):
         s = "s" if own_d > 1 else ""
         return {**out, "verdict": "slip", "off": own_d, "text": f"{own_d} turn{s} off your alg: a slip or a misread"}
@@ -236,9 +254,16 @@ def _first_look_end(name: str, before: np.ndarray, moves: list[str], times: list
     return None if best is None else best[1]
 
 
-def last_layer(start: np.ndarray, cfop: dict, turns: list[tuple[str, float]]) -> dict:
+def with_extra(main: dict[str, str], extra: dict[str, list[str]] | None) -> Algs:
+    """The cuber's algs per case: the Cube Academy one first, then any they added (cases library)."""
+    return {name: [alg, *(extra or {}).get(name, [])] for name, alg in main.items()}
+
+
+def last_layer(
+    start: np.ndarray, cfop: dict, turns: list[tuple[str, float]], extra: dict[str, dict[str, list[str]]] | None = None
+) -> dict:
     """Per OLL / PLL step: its looks, each look's case, shape (first looks) and verdict. `turns`: the solve's face
-    turns with times, the stages' moves in order."""
+    turns with times, the stages' moves in order; `extra`: algs the cuber added ({"OLL": {case: [alg…]}, "PLL": …})."""
     if not cfop.get("cross_face"):
         return {}
     last = FACES[OPPOSITE[FACES.index(cfop["cross_face"])]]
@@ -254,7 +279,8 @@ def last_layer(start: np.ndarray, cfop: dict, turns: list[tuple[str, float]]) ->
         if st["name"] not in ("OLL", "PLL") or not moves:
             continue
         name = st["name"]
-        algs, namer = (OLL_ALGS, name_oll) if name == "OLL" else (PLL_ALGS, name_pll)
+        algs = with_extra(OLL_ALGS if name == "OLL" else PLL_ALGS, (extra or {}).get(name))
+        namer = name_oll if name == "OLL" else name_pll
         if len(times) != len(moves):
             times = [st["start_ms"] + i for i in range(len(moves))]  # no pauses known: one look
         split = _first_look_end(name, before, moves, times, last)
@@ -267,7 +293,7 @@ def last_layer(start: np.ndarray, cfop: dict, turns: list[tuple[str, float]]) ->
             first = judge(moves[: split + 1], last, None, algs)
             if first.get("via"):  # a first look has no case of its own: name it by the alg it was
                 first["case"] = first["via"]
-                first["alg"] = algs[first["case"]]
+                first["alg"] = first.pop("via_alg", None) or _each(algs[first["case"]])[0]
             shape = _edge_shape(before, last) if name == "OLL" else _corner_shape(before, last)
             looks = [
                 {**first, "part": "edges" if name == "OLL" else "corners", "shape": shape},

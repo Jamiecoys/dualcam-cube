@@ -16,7 +16,7 @@ def _mean(xs: list[float]) -> float | None:
     return float(np.mean(xs)) if xs else None
 
 
-def case_library(rows: list[dict], practice: list[dict] | None = None) -> dict:
+def case_library(rows: list[dict], practice: list[dict] | None = None, extra: dict | None = None) -> dict:
     """`rows`: solve rows (trends.solve_rows); `practice`: trainer results ({kind, case, mode, ms, ok}: mode
     "recognition" (naming the case from its picture) or "execution" (doing the alg, timed))."""
     seen: dict[str, dict[str, list[dict]]] = {"OLL": defaultdict(list), "PLL": defaultdict(list)}
@@ -63,6 +63,7 @@ def case_library(rows: list[dict], practice: list[dict] | None = None) -> dict:
                 {
                     "case": name,
                     "alg": alg,
+                    "extra_algs": ((extra or {}).get(step) or {}).get(name, []),
                     "n": len(v),
                     "look": _mean([x["look"] for x in v]),
                     "exec": _mean([x["exec"] for x in v if not x["two_look"]]),
@@ -82,6 +83,70 @@ def case_library(rows: list[dict], practice: list[dict] | None = None) -> dict:
             )
         out[step] = cases
     return out
+
+
+def algs_file(root: Path) -> Path:
+    """The algs the cuber added per case, next to the sessions: {"OLL": {case: [alg…]}, "PLL": {…}}."""
+    return root.parent / "algs.json"
+
+
+def user_algs(root: Path) -> dict[str, dict[str, list[str]]]:
+    path = algs_file(root)
+    try:
+        data = json.loads(path.read_text()) if path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        data = {}
+    return {k: {c: list(v) for c, v in (data.get(k) or {}).items()} for k in ("OLL", "PLL")}
+
+
+def solves_case(kind: str, case: str, alg: str) -> bool:
+    """Whether `alg` solves the case (PLL) or orients it (OLL), in any hold with yellow on top and with any U turn
+    before and after: checked on the cube model."""
+    from dualcam.analysis.cases import _held_perms, _solves
+    from dualcam.analysis.diagrams import case_colours
+
+    algs = OLL_ALGS if kind == "OLL" else PLL_ALGS
+    colours = case_colours(algs[case])
+    perms = _held_perms(alg, "U")
+    if kind == "PLL":
+        return _solves(colours, perms)
+    return any(bool((colours[p][:9] == colours[p][4]).all()) for p in perms)
+
+
+def add_alg(root: Path, kind: str, case: str, alg: str) -> dict[str, dict[str, list[str]]]:
+    """Add one of the cuber's own algs for a case, after checking it parses and solves that case."""
+    from dualcam.cube.notation import NotationError, format_alg, parse_alg
+
+    kind = kind.upper()
+    algs = OLL_ALGS if kind == "OLL" else PLL_ALGS if kind == "PLL" else None
+    if algs is None or case not in algs:
+        raise ValueError("unknown case")
+    text = " ".join(alg.replace("’", "'").replace("(", " ").replace(")", " ").split())
+    if not text or len(text) > 200:
+        raise ValueError("write the alg in moves, e.g. R U R' U'")
+    try:
+        text = format_alg(parse_alg(text))
+    except NotationError as e:
+        raise ValueError(f"not an alg: {e}") from e
+    if not solves_case(kind, case, text):
+        raise ValueError(f"that alg does not {'solve' if kind == 'PLL' else 'orient'} {case}")
+    data = user_algs(root)
+    have = data[kind].setdefault(case, [])
+    if text not in have and text != format_alg(parse_alg(algs[case].replace("’", "'"))):
+        have.append(text)
+    algs_file(root).write_text(json.dumps(data, indent=2))
+    return data
+
+
+def remove_alg(root: Path, kind: str, case: str, alg: str) -> dict[str, dict[str, list[str]]]:
+    data = user_algs(root)
+    have = data.get(kind.upper(), {}).get(case, [])
+    if alg in have:
+        have.remove(alg)
+        if not have:
+            del data[kind.upper()][case]
+        algs_file(root).write_text(json.dumps(data, indent=2))
+    return data
 
 
 def practice_log(root: Path) -> Path:

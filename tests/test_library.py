@@ -86,3 +86,37 @@ def test_routes(tmp_path):
     no_arrows = c.get("/api/case/pll/T.svg", params={"arrows": "false"}).text
     assert "marker" not in no_arrows and "marker" in c.get("/api/case/pll/T.svg").text
     assert json.loads((tmp_path / "practice.jsonl").read_text().splitlines()[0])["mode"] == "recognition"
+
+
+JA_LEFT = "L' U' L F L' U' L U L F' L2 U L"  # a left-hand Ja (Jb mirrored)
+
+
+def test_added_algs_are_checked_and_kept(tmp_path):
+    from dualcam.analysis.library import add_alg, remove_alg, user_algs
+
+    root = tmp_path / "sessions"
+    root.mkdir()
+    add_alg(root, "pll", "Ja", f"({JA_LEFT})")
+    assert user_algs(root)["PLL"] == {"Ja": [JA_LEFT]}
+    with pytest.raises(ValueError, match="does not solve"):
+        add_alg(root, "PLL", "Jb", JA_LEFT)
+    with pytest.raises(ValueError):
+        add_alg(root, "PLL", "Ja", "R Q")
+    add_alg(root, "PLL", "Ja", JA_LEFT)  # no duplicates
+    assert user_algs(root)["PLL"]["Ja"] == [JA_LEFT]
+    remove_alg(root, "PLL", "Ja", JA_LEFT)
+    assert user_algs(root)["PLL"] == {}
+
+
+def test_an_added_alg_counts_as_the_cubers(tmp_path):
+    from dualcam.analysis.lastlayer import face_turns_of, judge, with_extra
+
+    done = [f + {1: "", 2: "2", 3: "'"}[n] for f, n in face_turns_of(JA_LEFT)]
+    v = judge(done, "U", "Ja", with_extra(PLL_ALGS, {"Ja": [JA_LEFT]}))
+    assert v["verdict"] == "clean" and v["alg"] == JA_LEFT and "via" not in v
+    root = tmp_path / "sessions"
+    root.mkdir()
+    c = TestClient(create_app(root))
+    assert c.post("/api/algs", json={"kind": "PLL", "case": "Ja", "alg": JA_LEFT}).json()["reanalysed"] == 0
+    assert c.post("/api/algs", json={"kind": "PLL", "case": "Jb", "alg": JA_LEFT}).status_code == 400
+    assert next(x for x in c.get("/api/cases").json()["PLL"] if x["case"] == "Ja")["extra_algs"] == [JA_LEFT]
