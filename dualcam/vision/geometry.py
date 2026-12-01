@@ -52,8 +52,17 @@ def _jsr(v: float) -> float:
 
 
 def _integral(frame: np.ndarray) -> np.ndarray:
+    """Summed-area table, (H+1) × (W+1) × 3: OpenCV's (exact integer sums, much faster), else numpy's."""
+    rgb = np.ascontiguousarray(frame[..., :3])
+    try:
+        import cv2
+
+        if rgb.dtype == np.uint8 and rgb.shape[0] * rgb.shape[1] * 255 < 2**31:
+            return cv2.integral(rgb, sdepth=cv2.CV_32S)
+    except ImportError:
+        pass
     s = np.zeros((frame.shape[0] + 1, frame.shape[1] + 1, 3), np.int64)
-    s[1:, 1:] = frame[..., :3].astype(np.int64).cumsum(0).cumsum(1)
+    s[1:, 1:] = rgb.astype(np.int64).cumsum(0).cumsum(1)
     return s
 
 
@@ -89,7 +98,7 @@ def letterbox(frame: np.ndarray, size: int, pad: float, region: BoxF | None = No
     if yi.size and xi.size:
         s = _integral(frame)
         y0, x0 = sy[yi][:, None], sx[xi][None, :]
-        block = s[y0 + span, x0 + span] - s[y0, x0 + span] - s[y0 + span, x0] + s[y0, x0]  # (rows, cols, 3)
+        block = s[y0 + span, x0 + span].astype(np.int64) - s[y0, x0 + span] - s[y0 + span, x0] + s[y0, x0]
         vals = (block.astype(np.float64) / n).astype(np.float32)
         out[:, (oy + yi)[:, None], (ox + xi)[None, :]] = np.moveaxis(vals, 2, 0)
     return out, Letterbox(scale, ox, oy, region.x, region.y)

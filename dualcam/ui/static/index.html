@@ -48,6 +48,8 @@
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
   td.num, th.num { text-align: right; }
+  tr.stage { cursor: pointer; }
+  tr.stage:hover td { background: var(--accent-soft); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .moves { display: flex; flex-wrap: wrap; gap: 3px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
   .mv { padding: 1px 5px; border-radius: 4px; cursor: pointer; }
@@ -142,11 +144,16 @@ async function show(id) {
     document.getElementById("moves").innerHTML = state.events.map((e, i) =>
       `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-i="${i}" title="${fmt(e.t)}">${esc(e.token)}</span>`).join("");
     document.querySelectorAll(".mv").forEach(m => m.onclick = () => seekTo(state.events[+m.dataset.i].t - 150));
-    const rows = a.cfop.stages.map(s => `<tr><td><span class="dot" style="background:${STAGE_COLOUR(s.name)}"></span>${esc(s.name)}</td>
+    const rows = a.cfop.stages.map((s, i) => `<tr class="stage" data-i="${i}" title="Jump to the start of ${esc(s.name)}"><td><span class="dot" style="background:${STAGE_COLOUR(s.name)}"></span>${esc(s.name)}</td>
       <td class="num">${fmt(s.time_ms)}</td><td class="num">${fmt(s.recognition_ms)}</td><td class="num">${s.moves.length}</td>
       <td class="num">${s.tps ? s.tps.toFixed(2) : "–"}</td></tr>`).join("");
     document.getElementById("stages").innerHTML = `<tr><th>Stage</th><th class="num">Time</th><th class="num">Recognition</th>
       <th class="num">Moves</th><th class="num">TPS</th></tr>${rows}`;
+    // A stage starts where the one before ended (its recognition included)
+    document.querySelectorAll("tr.stage").forEach(tr => tr.onclick = () => {
+      const s = a.cfop.stages[+tr.dataset.i];
+      seekTo(s.start_ms - s.recognition_ms - 100);
+    });
   }
   const end = state.ts0.length ? state.ts0[state.ts0.length - 1] : 0;
   const seek = document.getElementById("seek");
