@@ -87,8 +87,12 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
         ]
         out = [_summary(p) for p in sorted(found, reverse=True)]
         if jobs is not None:
+            from dualcam.progress import read_progress
+
             for s in out:
                 s["job"] = jobs.state(s["id"])
+                if s["job"] in ("queued", "reading", "decoding"):
+                    s["progress"] = read_progress(root / s["id"])
         return out
 
     @app.get("/api/sessions/{session_id}")

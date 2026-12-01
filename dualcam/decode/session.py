@@ -186,9 +186,20 @@ def decode_session(
     else:
         segs = [("solve", w_state, SOLVED, 0.0, end_t + 1, None)]
         split = 0.0
-    for name, a, b, lo, hi, expected in segs:
+    from dualcam.progress import READ_SHARE, Progress
+
+    bar = Progress(session, "decoding", READ_SHARE, 1.0)
+    sizes = [sum(1 for r in readings if lo <= r.start < hi) for _, _, _, lo, hi, _ in segs]
+    total = sum(sizes) or 1
+    done_before = 0
+    for (name, a, b, lo, hi, expected), size in zip(segs, sizes, strict=True):
         part_readings: list[Reading] = [r for r in readings if lo <= r.start < hi]
-        res = decode(a, b, part_readings, o)
+
+        def on_progress(f: float, before=done_before, size=size, name=name) -> None:
+            bar.update((before + f * size) / total, f"{name}: {f:.0%}")
+
+        res = decode(a, b, part_readings, o, on_progress)
+        done_before += size
         part = _part(name, res, lo, hi, expected)
         result["parts"].append(asdict(part))
         extra = f", edit distance {part.edit_distance} to the scramble" if part.edit_distance is not None else ""
@@ -208,6 +219,7 @@ def decode_session(
                 scramble,
             )
             progress(f"  solve as written: {result['analysis']['cuber']}")
+    bar.update(1.0, "done", force=True)
     return result
 
 

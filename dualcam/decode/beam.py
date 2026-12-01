@@ -52,6 +52,7 @@ def run_pass(
     weights: list[float],
     o: Options,
     backwards: bool,
+    on_step=None,
 ) -> list[Step]:
     """`fits[k]`: turns that fit before reading k (None: up to three). `backwards`: turns are undone (from the end
     state, readings reversed)."""
@@ -100,6 +101,8 @@ def run_pass(
         best = best[np.isfinite(total[best])]
         step = Step(cand[best], h[best], total[best], emitted[best], par[best], ln[best], sq[best])
         steps.append(step)
+        if on_step is not None and (k % 25 == 0 or k == len(readings) - 1):
+            on_step((k + 1) / len(readings))
         states, scores = step.states, step.scores
     return steps
 

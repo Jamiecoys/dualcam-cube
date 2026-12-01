@@ -156,12 +156,15 @@ def _bridge(fwd_states, fwd_scores, bwd_states, bwd_scores, o: Options, most: in
     return best
 
 
-def _decode_with(start: np.ndarray, end: np.ndarray, plan: _Plan, o: Options) -> DecodeResult:
+def _decode_with(start: np.ndarray, end: np.ndarray, plan: _Plan, o: Options, on_progress=None) -> DecodeResult:
     pre = plan.prepared
     n = len(pre)
-    fwd = run_pass(start, pre, plan.fits, plan.weights, o, backwards=False)
+    report = on_progress or (lambda f: None)
+    fwd = run_pass(start, pre, plan.fits, plan.weights, o, backwards=False, on_step=lambda f: report(f / 2))
     bwd_fits = [None] + [plan.fits[k] for k in range(n - 1, 0, -1)]
-    bwd = run_pass(end, pre[::-1], bwd_fits, plan.weights[::-1], o, backwards=True)
+    bwd = run_pass(
+        end, pre[::-1], bwd_fits, plan.weights[::-1], o, backwards=True, on_step=lambda f: report(0.5 + f / 2)
+    )
     best = None
     for k in range(n):
         f, b = fwd[k], bwd[n - 1 - k]
@@ -224,18 +227,22 @@ def _explain(start: np.ndarray, plan: _Plan, moves: list[TimedMove], solved: boo
     return DecodeResult(moves, solved, agree / total if total else 0.0, gaps, len(plan.prepared))
 
 
-def decode(start: np.ndarray, end: np.ndarray, readings: list[Reading], o: Options | None = None) -> DecodeResult:
+def decode(
+    start: np.ndarray, end: np.ndarray, readings: list[Reading], o: Options | None = None, on_progress=None
+) -> DecodeResult:
     """The moves from `start` to `end` (54 colours each, faces by centre colour) that best explain the readings.
     With "nothing moved" gates when the cameras give them, and without when that leaves the path unjoined."""
     o = o or Options()
     gated_plan = _plan(readings, o)
     if gated_plan is None:
         return DecodeResult([], bool(np.array_equal(start, end)), 0.0)
-    gated = _decode_with(start, end, gated_plan, o)
+    report = on_progress or (lambda f: None)
+    # The gated decode first; the free one (when the gated one leaves the path unjoined) takes the bar's last part
+    gated = _decode_with(start, end, gated_plan, o, lambda f: report(0.6 * f))
     if not o.still or gated.solved:
         return gated
     free_o = replace(o, still=False)
-    free = _decode_with(start, end, _plan(readings, free_o), free_o)
+    free = _decode_with(start, end, _plan(readings, free_o), free_o, lambda f: report(0.6 + 0.4 * f))
     free.gated = False
     if free.solved or free.agreement > gated.agreement:
         return free

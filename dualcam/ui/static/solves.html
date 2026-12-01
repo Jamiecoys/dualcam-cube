@@ -28,6 +28,8 @@
   .bar div span { height: 100%; }
   .bar div span.rec { opacity: .38; }
   .bar div:hover { filter: brightness(1.12); }
+  .pbar { height: 8px; background: var(--line); border-radius: 4px; margin: 10px auto 4px; max-width: 420px; overflow: hidden; }
+  .pbar span { display: block; height: 100%; background: var(--accent); transition: width .6s; width: 0; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
   main { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 50px); }
   nav { border-right: 1px solid var(--line); overflow-y: auto; }
@@ -143,6 +145,7 @@ async function show(id) {
           `${esc(c)} ${n}`).join(" · ")}. Written in the hold you started the solve in.</div></div>` : ""}`
       : `<div class="card empty">${d ? "The solve could not be followed from start to end in this session."
           : `Not reconstructed yet. <button id="process">Process this solve</button>
+             <div class="pbar" id="pbar" hidden><span></span></div>
              <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`}
     ${d ? `<div class="note">Scramble: ${esc(data.meta.scramble)} · hold ${esc(d.hold || "white top, green front")}
       ${d.parts.map(p => ` · ${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join("")}</div>` : ""}
@@ -152,12 +155,22 @@ async function show(id) {
     const r = await fetch(`/api/sessions/${id}/process`, {method: "POST"});
     if (!r.ok) { document.getElementById("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
     pb.disabled = true;
+    const bar = document.getElementById("pbar");
+    bar.hidden = false;
     const poll = setInterval(async () => {
       const s = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
-      document.getElementById("procNote").textContent = s && s.job ? `Status: ${s.job}…` : "Queued…";
+      const p = s && s.progress;
+      if (p) bar.firstElementChild.style.width = `${p.fraction * 100}%`;
+      document.getElementById("procNote").textContent = !s || !s.job ? "Queued…"
+        : p ? `${s.job === "reading" ? "Reading the videos" : s.job === "decoding" ? "Finding the moves" : s.job} · ${Math.round(p.fraction * 100)}%${p.detail ? " · " + p.detail : ""}`
+        : `${s.job}…`;
       if (s && (s.job === "done" || s.job === "failed")) { clearInterval(poll); show(id); }
     }, 3000);
   };
+  if (pb) {  // already queued or being processed (a timed solve): show its progress straight away
+    const mine = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
+    if (mine && ["queued", "reading", "decoding"].includes(mine.job)) pb.onclick();
+  }
   state = { data, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a ? a.events : [], speed: 1 };
   const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
   const cube = document.getElementById("cube");

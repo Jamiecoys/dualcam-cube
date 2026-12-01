@@ -99,6 +99,7 @@ def read_camera(
     mirror_frames: int = 150,
     debug: Path | None = None,
     progress: Callable[[str], None] = print,
+    on_frames: Callable[[int], None] | None = None,
 ) -> list[dict]:
     """One camera's video → one record per frame. The first `mirror_frames` frames with a cube are also read
     mirrored."""
@@ -166,6 +167,8 @@ def read_camera(
                     writer = cv2.VideoWriter(str(debug), cv2.VideoWriter_fourcc(*"avc1"), 30, (w, h))
                 writer.write(pic)
         k += len(chunk_bgr)
+        if on_frames is not None:
+            on_frames(k)
         if k % (BATCH * 25) == 0:
             progress(f"    cam{cam_id}: {k}/{len(t_ms)} frames, {k / (time.perf_counter() - start):.1f} fps")
     cap.release()
@@ -187,12 +190,22 @@ def read_session(
 ) -> dict:
     meta = json.loads((session / "session.json").read_text())
     stamps = load_timestamps(session)
+    from dualcam.progress import READ_SHARE, Progress
+
+    bar = Progress(session, "reading", 0.0, READ_SHARE)
+    total = sum(len(stamps.get(c["id"], [])) for c in meta["cameras"]) or 1
+    done_before = 0
+    bar.update(0.0, "loading the models", force=True)
     detector = OnnxDetector(model_dir, "cpu" if device == "auto" else device)
     reader = OnnxReader(model_dir, device)
     records: list[dict] = []
     for cam in meta["cameras"]:
         cid = cam["id"]
         progress(f"  reading cam{cid} ({cam['name']})")
+
+        def on_frames(k: int, before=done_before, cam=cid) -> None:
+            bar.update((before + k) / total, f"camera {cam}: {k} frames")
+
         records += read_camera(
             session / cam["file"],
             cid,
@@ -202,7 +215,9 @@ def read_session(
             mirror_frames,
             session / f"debug_cam{cid}.mp4" if debug else None,
             progress,
+            on_frames,
         )
+        done_before += len(stamps.get(cid, []))
     records.sort(key=lambda r: (r["t"], r["cam"]))
     with (session / "readings.jsonl").open("w") as f:
         for r in records:
