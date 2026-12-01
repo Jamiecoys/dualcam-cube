@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from dualcam.capture.rig import Rig
 from dualcam.cube.notation import parse_alg
-from dualcam.cube.scramble import random_scramble
+from dualcam.cube.scramble import random_move_scramble, random_scramble
 from dualcam.ui.jobs import Jobs
 from dualcam.ui.server import create_app
 from tests.test_recorder import FakeSource
@@ -26,13 +26,25 @@ def app(tmp_path):
     rig.close()
 
 
-def test_scrambles_are_legal():
+def test_random_move_scrambles_are_legal():
     rng = random.Random(0)
     for _ in range(50):
-        s = random_scramble(rng=rng)
+        s = random_move_scramble(rng=rng)
         moves = [str(m) for m in parse_alg(s)]
         assert len(moves) == 20
         assert all(a[0] != b[0] for a, b in zip(moves, moves[1:], strict=False))
+
+
+def test_random_state_scrambles_reach_their_state():
+    from dualcam.cube.scramble import random_state
+    from dualcam.cube.state import Cube
+
+    for seed in range(30):
+        state = random_state(random.Random(seed))
+        s = random_scramble(rng=random.Random(seed))
+        moves = [str(m) for m in parse_alg(s)]
+        assert 2 <= len(moves) <= 25 and all(a[0] != b[0] for a, b in zip(moves, moves[1:], strict=False))
+        assert Cube.solved().apply(s).facelets() == state
 
 
 def test_a_timed_solve_is_recorded_with_its_marks_and_queued(app):

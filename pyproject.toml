@@ -5,6 +5,7 @@ description = "Rubik's Cube solve tracker using two cameras"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
+    "kociemba>=1.2.1",
     "numpy>=2.0",
     "onnxruntime>=1.20",
     "opencv-python>=5.1.0.95",
