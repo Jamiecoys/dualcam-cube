@@ -135,4 +135,24 @@ def analyse(
             for tok in st["moves"]:
                 state = state[_perm(tok)]
         out["oll_case"], out["pll_case"] = names.get("OLL"), names.get("PLL")
+        out["cross"] = cross_summary(start_colours, stages, spans, turns)
     return out
+
+
+def cross_summary(start: np.ndarray, stages: dict, spans, turns) -> dict:
+    """The cross as done against the shortest possible, for its colour and for every colour (colour neutrality)."""
+    from dualcam.analysis.cfop import COLOUR_NAMES
+    from dualcam.analysis.cross import cross_report, optimal_cross
+    from dualcam.decode.orientation import to_cuber
+
+    colour = COLOUR_NAMES.index(stages["cross_colour"])
+    done = next((len(st["moves"]) for st in stages["stages"] if st["name"] == "cross"), None)
+    hold = hold_at(spans, turns[0][1]) if turns else ""
+    best = optimal_cross(start, colour)
+    return {
+        "colour": stages["cross_colour"],
+        "your_moves": done,
+        "optimal_moves": len(best),
+        "optimal": " ".join(to_cuber(t, hold) for t in best),
+        "by_colour": cross_report(start),
+    }

@@ -119,7 +119,12 @@ async function show(id) {
     </div>
     ${a ? `<div class="card"><h2>Moves</h2><div class="moves" id="moves"></div>
       <div class="note">Click a move to jump there. Rotations in grey; wide moves and slices come from the cube's orientation in the videos.</div></div>
-      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><table id="stages"></table></div>`
+      <div class="card" style="margin-top:12px"><h2>CFOP splits</h2><table id="stages"></table></div>
+      ${a.cross ? `<div class="card" style="margin-top:12px"><h2>Cross</h2>
+        <div>Yours: <b>${a.cross.your_moves}</b> moves · shortest ${esc(a.cross.colour)} cross: <b>${a.cross.optimal_moves}</b>
+          <span class="badge" style="font-family:ui-monospace,Menlo,monospace">${esc(a.cross.optimal)}</span></div>
+        <div class="note">Shortest cross by colour: ${Object.entries(a.cross.by_colour).map(([c, n]) =>
+          `${esc(c)} ${n}`).join(" · ")}. Written in the hold you started the solve in.</div></div>` : ""}`
       : `<div class="card empty">${d ? "The solve could not be followed from start to end in this session."
           : "Not decoded yet: run <code>dualcam read</code> then <code>dualcam decode</code> on this session."}</div>`}
     ${d ? `<div class="note">Scramble: ${esc(data.meta.scramble)} · hold ${esc(d.hold || "white top, green front")}
