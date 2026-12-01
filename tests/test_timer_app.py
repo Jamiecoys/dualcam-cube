@@ -123,3 +123,17 @@ def test_check_on_a_real_frame():
     mac = out["cameras"][0]
     assert mac["found"] and 0.05 < mac["size"] < 0.8
     assert out["cameras"][1]["advice"] == ["no picture from this camera"] and not out["ready"]
+
+
+def test_process_button_queues_a_session(app):
+    client, rig, root, ran = app
+    sid = client.post("/api/live/scramble").json()["session"]
+    client.post("/api/live/mark", json={"name": "start"})
+    client.post("/api/live/mark", json={"name": "stop"})
+    client.post("/api/live/finish", json={})
+    for _ in range(50):
+        if len(ran) >= 2:
+            break
+        time.sleep(0.05)
+    assert client.post(f"/api/sessions/{sid}/process").json()["job"] in ("queued", "reading", "decoding")
+    assert client.post("/api/sessions/20990101-000000/process").status_code == 404

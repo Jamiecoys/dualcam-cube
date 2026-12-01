@@ -142,10 +142,22 @@ async function show(id) {
         <div class="note">Shortest cross by colour: ${Object.entries(a.cross.by_colour).map(([c, n]) =>
           `${esc(c)} ${n}`).join(" · ")}. Written in the hold you started the solve in.</div></div>` : ""}`
       : `<div class="card empty">${d ? "The solve could not be followed from start to end in this session."
-          : "Not decoded yet: run <code>dualcam read</code> then <code>dualcam decode</code> on this session."}</div>`}
+          : `Not reconstructed yet. <button id="process">Process this solve</button>
+             <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`}
     ${d ? `<div class="note">Scramble: ${esc(data.meta.scramble)} · hold ${esc(d.hold || "white top, green front")}
       ${d.parts.map(p => ` · ${p.name}: ${p.met ? "followed" : "<span class=warn>gap</span>"}, ${(p.agreement * 100).toFixed(0)}% of stickers read agree${p.edit_distance != null ? `, ${p.edit_distance} off the scramble` : ""}`).join("")}</div>` : ""}
   `;
+  const pb = document.getElementById("process");
+  if (pb) pb.onclick = async () => {
+    const r = await fetch(`/api/sessions/${id}/process`, {method: "POST"});
+    if (!r.ok) { document.getElementById("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
+    pb.disabled = true;
+    const poll = setInterval(async () => {
+      const s = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
+      document.getElementById("procNote").textContent = s && s.job ? `Status: ${s.job}…` : "Queued…";
+      if (s && (s.job === "done" || s.job === "failed")) { clearInterval(poll); show(id); }
+    }, 3000);
+  };
   state = { data, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a ? a.events : [], speed: 1 };
   const v0 = document.getElementById("v0"), v1 = document.getElementById("v1");
   const cube = document.getElementById("cube");

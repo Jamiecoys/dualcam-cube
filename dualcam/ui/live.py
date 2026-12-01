@@ -118,6 +118,16 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         (path / "session.json").write_text(json.dumps(meta, indent=2))
         return {"session": session_id, "penalty": p.penalty}
 
+    @app.post("/api/sessions/{session_id}/process")
+    def process(session_id: str) -> dict:
+        """Queue a session not decoded yet (recorded outside the app, or one that failed): read, then decode."""
+        path = session_dir(root, session_id)
+        state = jobs.state(session_id)
+        if state in ("queued", "reading", "decoding"):
+            return {"session": session_id, "job": state}
+        jobs.add(path)
+        return {"session": session_id, "job": "queued"}
+
     @app.post("/api/sessions/{session_id}/trash")
     def trash(session_id: str) -> dict:
         """Out of the list, into data/sessions/.trash (nothing is deleted)."""

@@ -36,6 +36,8 @@ class Jobs:
 
     @staticmethod
     def _subprocess(step: str, session: Path) -> bool:
+        if step == "read" and (session / "readings.jsonl").exists():
+            return True  # already read (e.g. by `dualcam read`): only decode
         cmd = ["nice", "-n", "10", sys.executable, "-m", "dualcam", step, str(session)]
         if step == "read":
             cmd.append("--no-debug")
