@@ -1,0 +1,9 @@
+{
+  "name": "dualcam-cubingjs-oracle",
+  "private": true,
+  "type": "module",
+  "description": "cubing.js as an oracle for the Python cube model's tests (tests/test_cube.py)",
+  "dependencies": {
+    "cubing": "0.66.1"
+  }
+}

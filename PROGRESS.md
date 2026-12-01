@@ -121,6 +121,42 @@ Coverage (250 ms windows, % of windows where the face was read):
   low and to the side, aimed at the cube.
 - "Read" is not "read right": correctness is measured in Milestone 4 against known moves.
 
+**Second session, iPhone moved** (`20261201-161226`, 35 s, solve only)
+
+| | cam0 Mac | cam1 iPhone |
+|---|---|---|
+| cube found | 100 % | 100 % |
+| usable frames | 85 % | **57 %** (was 31 %) |
+| faces per usable frame | 2.0 | 1.5 |
+
+| Coverage % | U (white) | R | F | D (yellow) | L | B |
+|---|---|---|---|---|---|---|
+| cam0 | 12 | 35 | 48 | 87 | 60 | 31 |
+| cam1 | 31 | 43 | 34 | 43 | 26 | 31 |
+| either | 38 | 70 | 65 | 93 | 65 | 57 |
+| only cam1 | 26 | 35 | 18 | 6 | 6 | 26 |
+
+- Windows with ≥ 4 faces read: 67 % (was 29 %). Skew: +14 to +33 ms across windows.
+- Reading speed 4.8–6.4 fps (other work on the machine at the same time).
+
+## Milestone 3: Cube model ✅ (2026-12-01)
+
+**Works**
+- `dualcam/cube/state.py`: 54 stickers in the reader's layout; every move (faces, wide, M E S, x y z, with 2 and ')
+  derived from 3D geometry (sticker positions and normals rotated −90° about the layer's axis), no tables.
+- `dualcam/cube/notation.py`: parser (parentheses group, `//` comments, curly apostrophes, `r` = `Rw`, `R3` = `R'`
+  as Cube Academy writes it), format, invert, simplify (merges across commuting moves on one axis).
+- 137 cube tests: every move⁴ = identity and move·inverse = identity (54 moves); random alg·inverse = identity;
+  orders (sexy 6, Sune 6, T-perm 2, R U 105, R2 U2 6); Cube Academy's T, Sune, Anti-Sune, H, Z, Ua, Ub, Aa touch only
+  the last layer; slice/wide/rotation identities; simplify keeps the state on 300 random algs; **all 29 states of
+  cubevision's StickerCube fixture match exactly** (every move family, a 20-move scramble, rotation-heavy algs).
+- Cube Academy algs saved in `docs/cube-academy-algs.md` (all 21 PLL, ~25 of 57 OLL; names to confirm in M5).
+
+**Not yet done**
+- **cubing.js comparison** on 300 random algs is written (`tests/test_cube.py`, `scripts/cubingjs/`) but skipped:
+  installing the `cubing` npm package was blocked by the permission check. Needs
+  `cd scripts/cubingjs && npm install`.
+
 ## Decisions (2026-12-01)
 
 - **Offline first.** Reconstruction runs after the solve from the saved videos; nothing needs to run live.
