@@ -344,6 +344,25 @@ async function calibrate() {
   $("calBtn").disabled = false;
   status();
 }
+// Previews: one snapshot at a time per camera (no stream held open), ~6 a second, 1 a second while solving
+async function previewLoop(img) {
+  const id = img.dataset.cam;
+  while (document.body.contains(img)) {
+    const solving = ["running", "ready", "holding"].includes(st);
+    if (!document.hidden) {
+      try {
+        const r = await fetch(`/api/live/frame/${id}?t=${Date.now()}`, {cache: "no-store"});
+        if (r.ok) {
+          const url = URL.createObjectURL(await r.blob());
+          const old = img.src;
+          img.src = url;
+          if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+        }
+      } catch (e) { /* the app restarting: try again */ }
+    }
+    await new Promise(r => setTimeout(r, solving ? 1000 : 160));
+  }
+}
 let checking = false;
 async function check() {
   if (!live || checking || !["scramble", "idle", "inspect"].includes(st) || document.hidden) return;
@@ -401,12 +420,13 @@ async function init() {
     const s = await r.json();
     $("cams").innerHTML = s.cameras.map(c => `<div class="cam" id="cam${c.id}"><div class="top"><b>${esc(c.name)}</b>
       <span><span class="pill">…</span> <button class="small" data-reconnect="${c.id}" title="Close this camera and open it again">Reconnect</button></span></div>
-      <img src="/api/live/preview/${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div><div class="note recon"></div></div>`).join("")
+      <img data-cam="${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div><div class="note recon"></div></div>`).join("")
       + (s.missing || []).map(m => `<div class="cam" id="miss${m.id}"><div class="top"><b>${esc(m.name)}: not connected</b>
           <button class="small" data-reconnect="${m.id}" data-missing="1">Reconnect</button></div>
         <ul><li>Keep the iPhone near the Mac, locked, with Wi-Fi and Bluetooth on, signed in to the same Apple Account.</li>
           <li>Mount it so it is still, rear camera towards the cube.</li></ul><div class="note recon">${esc(m.reconnect || "")}</div></div>`).join("");
     document.querySelectorAll("[data-reconnect]").forEach(b => b.onclick = () => reconnect(+b.dataset.reconnect, !!b.dataset.missing));
+    document.querySelectorAll("img[data-cam]").forEach(previewLoop);
     newScramble();
     setInterval(check, 2500);
     setInterval(verifyScramble, 1500);

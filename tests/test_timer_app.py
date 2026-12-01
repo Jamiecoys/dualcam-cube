@@ -197,3 +197,11 @@ def test_skip_takes_a_solve_out_of_the_queue_or_stops_it(tmp_path):
     time.sleep(0.3)
     assert jobs.state("a") == "skipped" and ("decode", "a") not in ran and not any(n == "b" for _, n in ran)
     assert jobs.skip("a") == "skipped"  # nothing to do
+
+
+def test_frame_snapshot_is_a_jpeg(app):
+    client, *_ = app
+    time.sleep(0.3)
+    r = client.get("/api/live/frame/0")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
+    assert client.get("/api/live/frame/9").status_code == 404

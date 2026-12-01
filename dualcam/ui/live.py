@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from dualcam.capture.rig import Rig
@@ -111,6 +111,22 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
                 "restarting": True,
             }
         return {"camera": cam_id, "result": result}
+
+    @app.get("/api/live/frame/{cam_id}")
+    def frame(cam_id: int) -> Response:
+        """The camera's latest picture as one small JPEG (the page asks a few times a second: no connection is held
+        open, so a preview never gets stuck behind the browser's limit of connections per site)."""
+        import cv2
+
+        img = rig.latest(cam_id)
+        if img is None:
+            raise HTTPException(404, "no picture")
+        h, w = img.shape[:2]
+        small = cv2.resize(img, (480, max(1, h * 480 // w)), interpolation=cv2.INTER_AREA)
+        ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if not ok:
+            raise HTTPException(500, "could not encode")
+        return Response(jpg.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/live/preview/{cam_id}")
     def preview(cam_id: int) -> StreamingResponse:
