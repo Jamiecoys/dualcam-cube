@@ -32,6 +32,13 @@
   nav#list button:hover { background: var(--accent-soft); }
   nav#list button.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
   nav#list .when { font-weight: 600; }
+  nav#list .when { display: flex; align-items: center; gap: 6px; }
+  nav#list .inv { margin-left: auto; color: var(--muted); padding: 0 4px; border-radius: 4px; opacity: 0; font-weight: 400; }
+  nav#list button:hover .inv, nav#list button.invalid .inv { opacity: 1; }
+  nav#list .inv:hover { background: var(--line); color: var(--ink); }
+  nav#list button.invalid .when, nav#list button.invalid .meta { opacity: .55; }
+  nav#list button.invalid .meta { text-decoration: line-through; }
+  nav#list .invtag { font-size: 11px; font-weight: 500; color: var(--warn, #b5671b); }
   nav#list .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   section { padding: 16px 20px 40px; min-width: 0; }
   .empty { color: var(--muted); padding: 40px; text-align: center; }
@@ -156,9 +163,17 @@ async function loadList() {
     const t = s.timer_ms != null ? (s.penalty === "DNF" ? "DNF" : fmt(s.timer_ms + (s.penalty === "+2" ? 2000 : 0))) : s.solve_ms != null ? fmt(s.solve_ms) : null;
     const what = t ? `${t}${s.moves ? " · " + s.moves + " moves" : ""}${s.pll ? " · " + esc(s.pll) : ""}`
       : s.skipped ? "⏭ skipped" : s.job ? `${s.job}…` : s.decoded ? "not followed" : s.read ? "read, not decoded" : "recorded";
-    return `<button data-id="${esc(s.id)}"><div class="when">${when}</div><div class="meta">${what}</div></button>`;
+    const inv = `<span class="inv" role="button" tabindex="0" data-inv="${esc(s.id)}" data-on="${s.invalid ? 0 : 1}" title="${s.invalid ? "Count this solve again" : "Invalid: keep it, but leave it out of every statistic"}">${s.invalid ? "↺" : "✕"}</span>`;
+    return `<button data-id="${esc(s.id)}" class="${s.invalid ? "invalid" : ""}"><div class="when">${when}${s.invalid ? ' <span class="invtag">invalid</span>' : ""}${inv}</div><div class="meta">${what}</div></button>`;
   }).join("");
   nav.querySelectorAll("button").forEach(b => b.onclick = () => { history.replaceState(null, "", `#${b.dataset.id}`); show(b.dataset.id); });
+  nav.querySelectorAll("[data-inv]").forEach(x => x.onclick = async e => {
+    e.stopPropagation();
+    await fetch(`/api/sessions/${x.dataset.inv}/invalid`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({invalid: x.dataset.on === "1"})});
+    const keep = nav.scrollTop;
+    await loadList();
+    nav.scrollTop = keep;
+  });
   const wanted = sessions.find(s => s.id === location.hash.slice(1));
   show((wanted || sessions.find(s => s.solve_ms != null) || sessions[0]).id);
 }

@@ -21,6 +21,8 @@ def solve_rows(root: Path) -> list[dict]:
         if not a or not a.get("cfop", {}).get("stages"):
             continue
         meta = json.loads((p / "session.json").read_text())
+        if meta.get("invalid"):
+            continue  # marked invalid by the cuber: in no statistic
         timer = meta.get("timer") or {}
         timed = "start" in timer and "stop" in timer
         total = (timer["stop"] - timer["start"]) if timed else a["cfop"]["total_ms"]

@@ -129,3 +129,22 @@ def test_algs_typed_without_spaces(tmp_path):
     root.mkdir()
     add_alg(root, "OLL", "Solved Cross 2 (Anti-Sune)", "L'U'LU'L'U2L")
     assert user_algs(root)["OLL"]["Solved Cross 2 (Anti-Sune)"] == ["L' U' L U' L' U2 L"]
+
+
+def test_invalid_solves_are_kept_but_not_counted(tmp_path):
+    from dualcam.analysis.trends import solve_rows
+
+    root = tmp_path / "sessions"
+    sid = "20261202-010101"
+    (root / sid).mkdir(parents=True)
+    (root / sid / "session.json").write_text(json.dumps({"scramble": "R", "timer": {"start": 0, "stop": 9000}}))
+    stage = {"name": "cross", "moves": ["R"], "recognition_ms": 0, "time_ms": 9000, "start_ms": 0, "end_ms": 9000}
+    analysis = {"cfop": {"stages": [stage], "total_ms": 9000, "moves": 1}}
+    (root / sid / "moves.json").write_text(json.dumps({"parts": [], "analysis": analysis}))
+    c = TestClient(create_app(root))
+    assert len(solve_rows(root)) == 1
+    assert c.post(f"/api/sessions/{sid}/invalid", json={"invalid": True}).json()["invalid"] is True
+    assert next(s for s in c.get("/api/sessions").json() if s["id"] == sid)["invalid"] is True
+    assert solve_rows(root) == []  # in no statistic
+    c.post(f"/api/sessions/{sid}/invalid", json={"invalid": False})
+    assert len(solve_rows(root)) == 1

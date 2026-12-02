@@ -44,6 +44,11 @@
   .times .info { color: var(--muted); font-size: 12px; }
   .times button.skip { margin-left: 6px; padding: 0 7px; font-size: 11px; }
   .times tr.skipped td { opacity: .5; }
+  .times tr.invalid td { opacity: .5; }
+  .times tr.invalid .t { text-decoration: line-through; }
+  .times td.x { width: 1%; white-space: nowrap; text-align: right; }
+  .times button.inv { padding: 0 6px; font-size: 11px; opacity: 0; }
+  .times tr:hover button.inv, .times tr.invalid button.inv { opacity: 1; }
   .times tr.skipped .t { text-decoration: line-through; text-decoration-color: var(--muted); }
   .times .skiptag { color: var(--muted); font-size: 11px; border: 1px dashed var(--line); border-radius: 8px; padding: 0 6px; }
   .times a.again { color: var(--accent); font-size: 11px; margin-left: 6px; cursor: pointer; opacity: 1; }
@@ -162,7 +167,8 @@ function mean(list, n) {
   return v.some(x => !isFinite(x)) ? Infinity : v.reduce((a, b) => a + b, 0) / n;
 }
 function renderTimes() {
-  const timed = sessions.filter(s => s.timer_ms != null);
+  const all = sessions.filter(s => s.timer_ms != null);
+  const timed = all.filter(s => !s.invalid);  // invalid solves are listed but in no statistic
   const ok = timed.map(value).filter(isFinite);
   $("stats").innerHTML = [
     ["solves", timed.length], ["best", fmt(ok.length ? Math.min(...ok) : null)], ["mo3", fmt(mean(timed, 3))],
@@ -171,7 +177,8 @@ function renderTimes() {
   ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
   $("ao5").textContent = fmt(avg(timed, 5));
   $("ao12").textContent = fmt(avg(timed, 12));
-  $("times").innerHTML = timed.map((s, i) => {
+  let num = timed.length + 1;
+  $("times").innerHTML = all.map(s => {
     const t = s.penalty === "DNF" ? `DNF(${fmt(s.timer_ms)})` : fmt(value(s)) + (s.penalty === "+2" ? "+" : "");
     const info = s.solve_ms != null ? [s.moves && `${s.moves} moves`, s.oll && `OLL ${s.oll}`, s.pll && `PLL ${s.pll}`].filter(Boolean).join(" · ")
       : s.job === "failed" ? "couldn't reconstruct" : (s.job === "skipped" || s.skipped) ? "" : s.job ? `${s.job}… ${s.progress ? Math.round(s.progress.fraction * 100) + "%" : ""}`
@@ -182,8 +189,10 @@ function renderTimes() {
     const skipBtn = active ? ` <button class="small skip" data-skip="${esc(s.id)}" title="Don't analyse this solve now (you can process it later from Solves)">skip</button>` : "";
     const skipped = (s.job === "skipped" || s.skipped) && s.solve_ms == null;
     const skipTag = skipped ? `<span class="skiptag">⏭ skipped</span><a class="again" data-again="${esc(s.id)}" title="Analyse it after all">process</a>` : "";
-    return `<tr data-id="${esc(s.id)}" class="${skipped ? "skipped" : ""}"><td class="n">${timed.length - i}</td><td class="t">${esc(t)}</td>
-      <td class="info">${esc(info)}${skipTag}${skipBtn}${bar}</td></tr>`;
+    const n = s.invalid ? "" : --num;
+    const inv = `<button class="small inv" data-inv="${esc(s.id)}" data-on="${s.invalid ? 0 : 1}" title="${s.invalid ? "Count this solve again" : "Invalid: keep it, but leave it out of every statistic"}">${s.invalid ? "↺ valid" : "✕"}</button>`;
+    return `<tr data-id="${esc(s.id)}" class="${skipped ? "skipped" : ""} ${s.invalid ? "invalid" : ""}"><td class="n">${n}</td><td class="t">${esc(t)}</td>
+      <td class="info">${s.invalid ? '<span class="skiptag">invalid</span>' : ""}${esc(info)}${skipTag}${skipBtn}${bar}</td><td class="x">${inv}</td></tr>`;
   }).join("");
   document.querySelectorAll("#times tr").forEach(tr => tr.onclick = () => location.href = `/solves#${tr.dataset.id}`);
   document.querySelectorAll("[data-skip]").forEach(b => b.onclick = async e => {
@@ -195,6 +204,13 @@ function renderTimes() {
     const time = row.querySelector(".t").textContent;
     await fetch(`/api/sessions/${b.dataset.skip}/skip`, {method: "POST"});
     toast(`Skipped ${time}: it won't be analysed. Press "process" on it to analyse it later.`);
+    loadSessions();
+  });
+  document.querySelectorAll("[data-inv]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const on = b.dataset.on === "1";
+    await fetch(`/api/sessions/${b.dataset.inv}/invalid`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({invalid: on})});
+    toast(on ? "Marked invalid: left out of the statistics (↺ to undo)." : "Counted again.");
     loadSessions();
   });
   document.querySelectorAll("[data-again]").forEach(a => a.onclick = async e => {

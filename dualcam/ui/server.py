@@ -36,6 +36,7 @@ def _summary(path: Path) -> dict:
         "decoded": (path / "moves.json").exists(),
         "read": (path / "readings.jsonl").exists(),
         "penalty": meta.get("penalty"),
+        "invalid": bool(meta.get("invalid")),
         "skipped": (path / "skipped").exists(),
     }
     timer = meta.get("timer") or {}
@@ -199,6 +200,15 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
             }
             out["decode"] = decoded
         return out
+
+    @app.post("/api/sessions/{session_id}/invalid")
+    def set_invalid(session_id: str, body: dict) -> dict:
+        """Mark a solve invalid (a misstart, a pop…): kept and viewable, left out of every statistic. Undoable."""
+        path = _session_dir(root, session_id)
+        meta = json.loads((path / "session.json").read_text())
+        meta["invalid"] = bool(body.get("invalid", True))
+        (path / "session.json").write_text(json.dumps(meta, indent=2))
+        return {"session": session_id, "invalid": meta["invalid"]}
 
     @app.get("/api/sessions/{session_id}/video/{name}")
     def video(session_id: str, name: str) -> FileResponse:
