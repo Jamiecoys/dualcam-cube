@@ -69,7 +69,7 @@ def _settle(view: Cube, cross: int, front: int | None) -> str:
     return best[1] if best else ""
 
 
-def cuber_view(setup: str, events: list[dict], cross_colour: int) -> dict:
+def cuber_view(setup: str, events: list[dict], cross_colour: int, as_written: bool = False) -> dict:
     """`setup`: the replay's start (hold, scramble, rotation to the first hold of the solve); `events`: the moves in
     the cuber's notation. Returns the rotation that brings the start into the view and, per event, the view's tokens
     (a rotation event gives none or a y turn; a centre-moving move may be followed by the rotation that undoes the
@@ -80,6 +80,10 @@ def cuber_view(setup: str, events: list[dict], cross_colour: int) -> dict:
     front = _centres(cuber)["F"]
     start = _settle(view, cross_colour, front if side(front) else None)
     view = view.apply(start)
+    if as_written:
+        # the moves are already written as the cuber faces the cube (frame.rewrite): shown as written, wide moves
+        # and slices turning their layers as the cuber turned them, the cube turned only where they turned it
+        return {"setup": start, "moves": [[e["token"]] for e in events]}
     out = []
     for e in events:
         tok = e["token"]

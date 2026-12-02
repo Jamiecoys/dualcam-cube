@@ -215,14 +215,15 @@ def analyse(
         }
         setup = f"{hold} {scramble} {inspection}"
         rw = rewrite(setup, out["events"], stages["stages"], cross_i, mine)
-        if check(setup, rw["start"], rw["events"]):
+        rewritten = check(setup, rw["start"], rw["events"])
+        if rewritten:
             inspection = f"{inspection} {rw['start']}".strip()
             out["inspection"] = inspection
             out["events"] = rw["events"]
             out["cuber"] = " ".join(e["token"] for e in rw["events"])
 
         # the replay as the cuber sees it: cross colour on the bottom, their front in front
-        out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i)
+        out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i, rewritten)
         from dualcam.analysis.triggers import find_triggers
 
         out["triggers"] = find_triggers(out["events"], stages["stages"])
