@@ -150,13 +150,30 @@ def analyse(
                 state = state[_perm(tok)]
         out["oll_case"], out["pll_case"] = names.get("OLL"), names.get("PLL")
         out["cross"] = cross_summary(start_colours, stages, spans, turns)
+        from dualcam.analysis.cases import OLL_ALGS, PLL_ALGS
         from dualcam.analysis.cfop import COLOUR_NAMES
+        from dualcam.analysis.frame import check, rewrite
         from dualcam.analysis.view import cuber_view
 
+        # The moves as the cuber faces the cube (the cameras' front can be off by a turn): cross colour down, each
+        # step in the hold its moves fit (a last-layer step: where it reads as the cuber's alg)
+        cross_i = COLOUR_NAMES.index(stages["cross_colour"])
+        mine = {
+            "OLL": [a for n, a in OLL_ALGS.items()]
+            + [a for v in (extra_algs or {}).get("OLL", {}).values() for a in v],
+            "PLL": [a for n, a in PLL_ALGS.items()]
+            + [a for v in (extra_algs or {}).get("PLL", {}).values() for a in v],
+        }
+        setup = f"{hold} {scramble} {inspection}"
+        rw = rewrite(setup, out["events"], stages["stages"], cross_i, mine)
+        if check(setup, rw["start"], rw["events"]):
+            inspection = f"{inspection} {rw['start']}".strip()
+            out["inspection"] = inspection
+            out["events"] = rw["events"]
+            out["cuber"] = " ".join(e["token"] for e in rw["events"])
+
         # the replay as the cuber sees it: cross colour on the bottom, their front in front
-        out["view"] = cuber_view(
-            f"{hold} {scramble} {inspection}", out["events"], COLOUR_NAMES.index(stages["cross_colour"])
-        )
+        out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i)
         out["stage_details"] = stage_details(start_colours, stages)
         from dualcam.analysis.coach import step_labels
 
