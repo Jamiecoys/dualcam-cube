@@ -85,6 +85,8 @@ class Rig:
                 self.errors.append(f"{name}: {e}")
                 self.missing[cam_id] = name
         self._lock = threading.Lock()
+        # one change to the camera list at a time: the status polling's reconnects run beside the buttons' turn on/off
+        self._cams_lock = threading.RLock()
         self.take: Take | None = None
         self.scramble: str = ""
         self.preroll_s = preroll_s
@@ -215,6 +217,10 @@ class Rig:
         return float("inf") if f is None else (time.monotonic_ns() - f.t_ns) / 1e9
 
     def reconnect(self, cam_id: int) -> str:
+        with self._cams_lock:
+            return self._reconnect(cam_id)
+
+    def _reconnect(self, cam_id: int) -> str:
         """Close a camera and open it again, found by its name: wakes an iPhone's Continuity Camera that dropped.
         Not while recording."""
         if self._reopen is None:
@@ -254,6 +260,10 @@ class Rig:
         return self.reconnects[cam_id]
 
     def turn_off(self, cam_id: int) -> str:
+        with self._cams_lock:
+            return self._turn_off(cam_id)
+
+    def _turn_off(self, cam_id: int) -> str:
         """Close a camera and leave it closed: later recordings use the other cameras. Not while recording."""
         with self._lock:
             if self.take is not None:
@@ -272,6 +282,10 @@ class Rig:
         return f"turned off {cam.name}"
 
     def turn_on(self, cam_id: int) -> str:
+        with self._cams_lock:
+            return self._turn_on(cam_id)
+
+    def _turn_on(self, cam_id: int) -> str:
         """Open a camera turned off again (by its name, as a reconnect does)."""
         if cam_id not in self.off:
             return "not turned off"
