@@ -64,8 +64,12 @@ def _score(tokens: list[str], algs: list[list[str]], cross: bool = False) -> flo
     return sum(cost[_face(t)] for t in tokens)
 
 
-def _write(cuber: Cube, view: Cube, events: list[dict]) -> tuple[list[str], Cube, Cube]:
-    """The events' turns named in the frame of `view` (rotation events only move the cuber's frame)."""
+def _write(cuber: Cube, view: Cube, events: list[dict], plain: bool = False) -> tuple[list[str], Cube, Cube]:
+    """The events' turns named in the frame of `view` (rotation events only move the cuber's frame). `plain`: wide
+    moves and slices written as their outer-layer turns (a lone l as R), so they cannot tilt the frame: in the cross
+    and F2L they are mostly the decoder's way of writing a turn with a tilt it imagined."""
+    from dualcam.analysis.lastlayer import _as_faces
+
     out = []
     for e in events:
         tok = e["token"]
@@ -73,9 +77,16 @@ def _write(cuber: Cube, view: Cube, events: list[dict]) -> tuple[list[str], Cube
             cuber = cuber.apply(tok)
             out.append("")
             continue
-        vt = _relabel(tok, _centres(cuber), _centres(view))
-        cuber, view = cuber.apply(tok), view.apply(vt)
-        out.append(vt)
+        outer = tok[0] in "URFDLB" and "w" not in tok
+        parts = [tok] if outer or not plain else [f + {1: "", 2: "2", 3: "'"}[n] for f, n in _as_faces(tok)[0]]
+        k = _centres(cuber)
+        written = []
+        for part in parts:
+            vt = _relabel(part, k, _centres(view))
+            view = view.apply(vt)
+            written.append(vt)
+        cuber = cuber.apply(tok)
+        out.append(" ".join(written))
     return out, cuber, view
 
 
@@ -102,10 +113,15 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         upright = _settle(view, cross, f if side(f) else None)
         base = view.apply(upright) if upright else view
         best = None
-        for y in _Y:
-            toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg)
-            score = _score([t for t in toks if t], parsed.get(st["name"], []), st["name"] == "cross")
+        last_layer = st["name"] in ("OLL", "PLL")
+        # the last layer keeps wide moves and slices as written when that reads as one of the cuber's algs (which
+        # use r, M, f); otherwise, and in the cross and F2L, they are written plainly
+        for y, plain in [(y, p) for y in _Y for p in ((False, True) if last_layer else (True,))]:
+            toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg, plain)
+            score = _score(" ".join(toks).split(), parsed.get(st["name"], []), st["name"] == "cross")
             score += ROTATE_COST if y else 0.0
+            if last_layer and not plain and score > -40:
+                score += 0.5  # not one of the cuber's algs: no reason to keep a wide move that tilts the frame
             if best is None or score < best[0]:
                 best = (score, y, toks, c2, v2)
         _, y, toks, cuber, view = best
@@ -113,8 +129,8 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         if turn:
             out.append({"t": seg[0]["t"] - 1.0, "token": turn, "kind": "rotation"})
         for e, tok in zip(seg, toks, strict=True):
-            if tok:
-                out.append({"t": e["t"], "token": tok, "kind": e["kind"]})
+            for part in tok.split():  # a slice written plainly is two turns, at the same moment
+                out.append({"t": e["t"], "token": part, "kind": e["kind"]})
     return {"start": start, "events": out}
 
 
