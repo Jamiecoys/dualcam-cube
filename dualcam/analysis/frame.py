@@ -12,8 +12,10 @@ from dualcam.cube.notation import format_alg, parse_alg
 from dualcam.cube.state import Cube
 
 _Y = ["", "y", "y2", "y'"]
-# How unusual a turn of each face is for a cuber holding the cross on the bottom (R, U, F the usual ones)
-_COST = {"R": 0.0, "U": 0.0, "F": 0.3, "L": 0.6, "D": 0.6, "B": 2.0}
+# How unusual a turn of each face is for a cuber holding the cross on the bottom (R, U, F the usual ones). B turns come
+# up only in the cross (the cuber's own words): after it, a B means the front was taken wrong
+_COST = {"R": 0.0, "U": 0.0, "F": 0.3, "L": 0.6, "D": 0.6, "B": 6.0}
+_COST_CROSS = {**_COST, "B": 0.6}
 
 
 def _face(tok: str) -> str:
@@ -44,7 +46,7 @@ def _distance(a: list[str], b: list[str]) -> int:
     return prev[-1]
 
 
-def _score(tokens: list[str], algs: list[list[str]]) -> float:
+def _score(tokens: list[str], algs: list[list[str]], cross: bool = False) -> float:
     """Lower is better: 0 for exactly one of the cuber's algs (AUF aside), else the unusual turns."""
     if algs:
         core = _core(tokens)
@@ -53,7 +55,8 @@ def _score(tokens: list[str], algs: list[list[str]]) -> float:
             return -100.0
         if best <= 2:
             return -50.0 + best
-    return sum(_COST[_face(t)] for t in tokens)
+    cost = _COST_CROSS if cross else _COST
+    return sum(cost[_face(t)] for t in tokens)
 
 
 def _write(cuber: Cube, view: Cube, events: list[dict]) -> tuple[list[str], Cube, Cube]:
@@ -92,7 +95,8 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         best = None
         for y in _Y:
             toks, c2, v2 = _write(cuber, view.apply(y) if y else view, seg)
-            score = _score([t for t in toks if t], parsed.get(st["name"], [])) + (0.01 if y else 0.0)
+            score = _score([t for t in toks if t], parsed.get(st["name"], []), st["name"] == "cross")
+            score += 0.01 if y else 0.0
             if best is None or score < best[0]:
                 best = (score, y, toks, c2, v2)
         _, y, toks, cuber, view = best
