@@ -18,6 +18,7 @@ from dualcam.cube.state import Cube
 from dualcam.decode.beam import Options
 from dualcam.decode.decoder import DecodeResult, backward_states, decode, face_tokens, forward_states
 from dualcam.decode.readings import Prepared, Reading, merge_session, prepare
+from dualcam.decode.sequences import MOVES, hashes
 from dualcam.vision.read_session import load_readings
 
 SOLVED = Cube.solved().colors().astype(np.uint8)
@@ -89,6 +90,43 @@ def detect_hold(prepared: list[Prepared], scramble: str, misread: float) -> tupl
         if smooth.max() > best[1]:
             best = (h, float(smooth.max()))
     return best
+
+
+def _recover_scramble(
+    prepared_pre: list[Prepared], scramble: str, hold: str, misread: float
+) -> tuple[np.ndarray, float] | None:
+    """Best state 1 move edit away from `scramble` in `hold` (drop, change amount, or append) against pre-solve
+    readings."""
+    if not prepared_pre:
+        return None
+    moves = in_hold(scramble, hold)
+    seen: set[int] = set()
+    states: list[np.ndarray] = []
+
+    def add(alg: list[str]) -> None:
+        state = Cube.solved().apply(" ".join(alg)).colors().astype(np.uint8)
+        h = int(hashes(state[None])[0])
+        if h not in seen:
+            seen.add(h)
+            states.append(state)
+
+    for i in range(len(moves)):
+        add(moves[:i] + moves[i + 1 :])
+        face, amt = moves[i][0], moves[i][1:]
+        for new_amt in ("", "2", "'"):
+            if new_amt != amt:
+                add([*moves[:i], face + new_amt, *moves[i + 1 :]])
+    for m in MOVES:
+        add([*moves, m])
+
+    keep = float(np.log(1 - misread))
+    batch = np.stack(states)
+    scores = np.zeros(len(states), dtype=np.float64)
+    for p in prepared_pre:
+        scores += p.score(batch, keep) - p.bound(keep)
+    scores /= len(prepared_pre)
+    k = int(np.argmax(scores))
+    return states[k], float(scores[k])
 
 
 @dataclass
@@ -189,6 +227,7 @@ def decode_session(
         )
         hold = ""
         w_state = scrambled(scramble, hold)
+    written_state = w_state
     result = {
         "session": str(session),
         "cams": sorted(cams) if cams else "all",
@@ -323,6 +362,25 @@ def decode_session(
             if (wide.solved, wide.agreement) > (res.solved, res.agreement):
                 res = wide
                 result["wide_beam"] = True
+        if name == "solve" and not includes_scramble and scramble_mismatch and not res.solved:
+            prepared_pre = [p for p in prepared if p.start < split]
+            recovered = _recover_scramble(prepared_pre, scramble, hold, o.misread)
+            if recovered is not None and recovered[1] >= SCRAMBLE_FIT:
+                best_state, best_fit = recovered
+                retry = decode(best_state, SOLVED, part_readings, o)
+                progress(
+                    f"  solve from 1-edit scramble (fit {best_fit:.1f}): "
+                    f"followed {retry.solved}, agreement {retry.agreement:.2f}"
+                )
+                if retry.solved:
+                    res = retry
+                    a = best_state
+                    result.pop("solve_cameras", None)
+                    result.pop("wide_beam", None)
+                    result["scramble_as_written"] = False
+                    result["scramble_differences"] = int((best_state != written_state).sum())
+                    result["start_scramble"] = scramble_for(best_state, hold)
+                    result["scramble_mismatch"] = False
         done_before += size
         part = _part(name, res, lo, hi, expected)
         found[i] = asdict(part)

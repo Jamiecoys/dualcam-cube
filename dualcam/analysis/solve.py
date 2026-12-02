@@ -108,6 +108,33 @@ def simplify_timed(turns: list[tuple[str, float]]) -> list[tuple[str, float]]:
     return [(f + {1: "", 2: "2", 3: "'"}[n], t) for f, n, t in out]
 
 
+def _stage_cases(start_colours: np.ndarray, stages: dict) -> tuple[str | None, str | None]:
+    if not stages.get("cross_face"):
+        return None, None
+    last = FACES[OPPOSITE[FACES.index(stages["cross_face"])]]
+    state = start_colours.copy()
+    names: dict[str, str | None] = {}
+    for st in stages["stages"]:
+        if st["name"] in ("OLL", "PLL"):
+            names[st["name"]] = (name_oll if st["name"] == "OLL" else name_pll)(state, last)
+        for tok in st["moves"]:
+            state = state[_perm(tok)]
+    return names.get("OLL"), names.get("PLL")
+
+
+def _simplify_by_stage(raw: list[tuple[str, float]], raw_stages: dict) -> list[tuple[str, float]]:
+    """Simplify moves inside each CFOP stage independently so cancellations never erase a stage boundary."""
+    out: list[tuple[str, float]] = []
+    pos = 0
+    for st in raw_stages["stages"]:
+        n = len(st["moves"])
+        out.extend(simplify_timed(raw[pos : pos + n]))
+        pos += n
+    if pos < len(raw):
+        out.extend(simplify_timed(raw[pos:]))
+    return out
+
+
 def analyse(
     records: list[dict],
     solve_part: dict,
@@ -118,11 +145,23 @@ def analyse(
     saved: dict[int, np.ndarray] | None = None,
     extra_algs: dict | None = None,
 ) -> dict:
-    turns = simplify_timed(face_turns(solve_part["moves"]))
+    raw = face_turns(solve_part["moves"])
+    turns = simplify_timed(raw)
+    stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
+    # Double-check when OLL or PLL looks missing/skipped: global simplify_timed can cancel the last move of one
+    # stage against the first move of the next (e.g. B' | B between OLL and PLL), erasing the boundary state.
+    simp_oll, simp_pll = _stage_cases(start_colours, stages)
+    if simp_oll in (None, "skip") or simp_pll in (None, "skip"):
+        raw_stages = split(start_colours, raw, solve_start_ms=raw[0][1] if raw else None)
+        raw_oll, raw_pll = _stage_cases(start_colours, raw_stages)
+        rescued_oll = simp_oll in (None, "skip") and raw_oll not in (None, "skip")
+        rescued_pll = simp_pll in (None, "skip") and raw_pll not in (None, "skip")
+        if rescued_oll or rescued_pll:
+            turns = _simplify_by_stage(raw, raw_stages)
+            stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
     holds = holds_over_time(records, hold, learn_from, saved)
     spans = [s for s in holds["spans"] if s.end >= solve_part["start_ms"]] or holds["spans"][-1:]
     events = cuber_notation(turns, spans)
-    stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
     pll_found = None
     if stages.get("cross_face"):
         from dualcam.analysis.lastlayer import pll_in_oll

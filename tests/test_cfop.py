@@ -60,3 +60,21 @@ def test_simplify_timed_keeps_times_and_state():
     assert got == [("R'", 400.0), ("L", 350.0), ("F", 500.0)] or got == [("L", 350.0), ("R'", 400.0), ("F", 500.0)]
     before = Cube.solved().apply(" ".join(t for t, _ in turns))
     assert Cube.solved().apply(" ".join(t for t, _ in got)) == before
+
+
+def test_analyse_does_not_merge_oll_and_pll_on_cancelling_boundary():
+    """An OLL ending in R' followed by a PLL starting in R must stay two separate stages."""
+    from dualcam.analysis.solve import analyse
+    from dualcam.cube.notation import format_alg, invert
+
+    oll = "R U R' U R U2 R'"  # Sune, ends with R'
+    pll = "R U R' F' R U R' U' R' F R2 U' R' U'"  # Jb perm, starts with R
+    full = f"{oll} {pll}"
+    scramble = format_alg(invert(full))
+    start = Cube.solved().apply(scramble).colors().astype(np.uint8)
+    moves = [{"token": tok, "t": 1000.0 + i * 120.0} for i, tok in enumerate(full.split())]
+    part = {"name": "solve", "start_ms": 0.0, "end_ms": 5000.0, "moves": moves, "met": True}
+    out = analyse([], part, start, "", None, scramble=scramble)
+    assert out["oll_case"] == "Solved Cross 1 (Sune)"
+    assert out["pll_case"] == "Jb"
+    assert out["replay_solves"] is True
