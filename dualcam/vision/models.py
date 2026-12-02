@@ -161,7 +161,18 @@ def open_session(path: Path, device: Device = "auto", threads: int | None = None
     opts.log_severity_level = 3
     if threads:
         opts.intra_op_num_threads = threads
-    return ort.InferenceSession(str(path), sess_options=opts, providers=providers(device))
+    provs = providers(device)
+    prov_list: list[str | tuple[str, dict[str, str]]] = []
+    for p in provs:
+        if p == "CoreMLExecutionProvider":
+            cache = path.parent / ".coreml_cache"
+            cache.mkdir(parents=True, exist_ok=True)
+            prov_list.append(
+                (p, {"ModelFormat": "NeuralNetwork", "MLComputeUnits": "ALL", "ModelCacheDirectory": str(cache)})
+            )
+        else:
+            prov_list.append(p)
+    return ort.InferenceSession(str(path), sess_options=opts, providers=prov_list)
 
 
 @dataclass(frozen=True)

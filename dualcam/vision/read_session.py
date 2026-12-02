@@ -178,7 +178,8 @@ def read_camera(
                 has_prev = False
                 skips = 0
                 continue
-            if flips_left == 0 and motion is not None and motion <= 0.008 and has_prev and skips < 3:
+            # a still frame (by the same test as the readings) reuses the reading before it, at most 6 in a row
+            if flips_left == 0 and motion is not None and motion <= MOTION and has_prev and skips < 6:
                 reuse.append((i, prev_idx))
                 skips += 1
                 continue
