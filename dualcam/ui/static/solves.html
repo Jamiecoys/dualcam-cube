@@ -213,7 +213,7 @@ async function show(id) {
         <twisty-player id="cube" control-panel="none" background="none" hint-facelets="none"></twisty-player>
         <div class="now" id="now"></div>
         <div class="viewopts" id="viewopts">
-          <label title="Every piece in colour: the current step's pieces bright, the rest dimmed"><input type="checkbox" data-opt="full"> Full colour</label>
+          <label title="Every sticker bright (off: the current step's pieces bright, the rest dimmed)"><input type="checkbox" data-opt="full"> Full colour</label>
           <label title="Turn the layers on the 3D cube as the moves play"><input type="checkbox" data-opt="animate"> Animate</label>
         </div>
         <div class="scrub" title="Move by move: every turn takes the same time, whatever the pace of the solve">
@@ -468,8 +468,9 @@ const FULL_MASK = "EDGES:------------,CORNERS:--------,CENTERS:------";
 function applyMask() {
   if (!P || P.cur < 0) return;
   const det = P.details[P.cur] || {};
-  // Full colour: the step's pieces bright, every other piece in its colour but dimmed (as the solved ones are)
-  const mask = VIEW.full ? (det.mask ? det.mask.replace(/I/g, "D") : FULL_MASK) : det.mask;
+  // Full colour: every sticker bright. Otherwise the step's pieces bright and every other piece in its colour but
+  // dimmed (as in OLL and PLL), not greyed out
+  const mask = VIEW.full ? FULL_MASK : det.mask ? det.mask.replace(/I/g, "D") : null;
   if (mask) $("cube").experimentalStickeringMaskOrbits = mask;
 }
 function bindViewOpts() {
