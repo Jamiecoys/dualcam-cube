@@ -71,3 +71,22 @@ def test_one_look_without_a_pause():
     out = last_layer(start, cfop, list(zip(moves, times, strict=True)))["OLL"]
     assert not out["two_look"]
     assert out["looks"][0]["verdict"] == "several algs"
+
+
+def test_a_pll_alg_inside_the_oll_step_is_split_off():
+    from dualcam.analysis.lastlayer import pll_in_oll
+
+    oll = turns(OLL_ALGS[SUNE]) + ["U"]
+    jb = turns(PLL_ALGS["Jb"])
+    moves = ["D"] + oll + jb
+    t = [float(100 * i) for i in range(len(moves))]
+    stages = [
+        {"name": "cross", "moves": ["D"], "start_ms": 0.0, "end_ms": 0.0, "recognition_ms": 0.0, "time_ms": 0.0, "tps": 0},
+        {"name": "OLL", "moves": oll + jb, "start_ms": 100.0, "end_ms": t[-1], "recognition_ms": 100.0,
+         "time_ms": t[-1], "tps": 1.0},
+        {"name": "PLL", "moves": [], "start_ms": t[-1], "end_ms": t[-1], "recognition_ms": 0, "time_ms": 0, "tps": 0},
+    ]  # fmt: skip
+    found = pll_in_oll(stages, list(zip(moves, t, strict=True)), "U")
+    assert found and found["case"] == "Jb"
+    assert stages[1]["moves"] == oll and stages[2]["moves"] == jb
+    assert stages[2]["start_ms"] == t[1 + len(oll)]

@@ -306,3 +306,63 @@ def last_layer(
         looks[0]["start_ms"] = times[0]
         out[name] = {"looks": looks, "two_look": split is not None}
     return out
+
+
+def _find_alg(moves: list[str], last: str, algs: Algs, min_start: int = 4) -> tuple[int, str, str] | None:
+    """The first place (index into the face turns) where a whole alg of the cuber's starts, matched exactly as face
+    turns in any hold, either hand: (index, case, that alg). The cameras can miss or misplace a turn just before."""
+    relabel = _to_u_top(last)
+    lens = {a: len(_alg_forms(a)[0]) for v in algs.values() for a in _each(v)}
+    for i in range(min_start, len(moves)):
+        if moves[i][0] == last:
+            continue  # an alg does not start with a U turn (that is the AUF)
+        for name, v in algs.items():
+            for a in _each(v):
+                n = lens[a]
+                for j in range(i + max(1, n - 1), min(len(moves), i + n + 3) + 1):
+                    core = _canon([(relabel[t[0]], {"": 1, "2": 2, "'": 3}[t[1:]]) for t in moves[i:j]], "U")
+                    if any(tuple(core) == f for m in (False, True) for f in _alg_forms(a, m)):
+                        return i, name, a
+    return None
+
+
+def pll_in_oll(stages: list[dict], turns: list[tuple[str, float]], last: str, extra: dict | None = None) -> dict | None:
+    """A PLL the cameras ran into the OLL step: PLL came out empty (a skip) but the OLL step's turns contain one of
+    the cuber's PLL algs whole, a misread turn before it having kept the top from ever showing oriented. The steps
+    are split where that alg starts; returns {"case", "alg"} (and changes `stages` in place), or None."""
+    names = [s["name"] for s in stages]
+    if "OLL" not in names:
+        return None
+    o = names.index("OLL")
+    p = o + 1 if o + 1 < len(stages) and stages[o + 1]["name"] == "PLL" else None
+    if p is not None and len(stages[p]["moves"]) > 1:
+        return None  # a PLL was found the ordinary way
+    oll = stages[o]
+    hit = _find_alg(oll["moves"], last, with_extra(PLL_ALGS, (extra or {}).get("PLL")))
+    if hit is None:
+        return None
+    i, case, alg = hit
+    offset = sum(len(s["moves"]) for s in stages[:o])
+    times = [t for _, t in turns[offset : offset + len(oll["moves"])]]
+    if len(times) != len(oll["moves"]):
+        return None
+    prev_end = stages[o - 1]["end_ms"] if o else oll["start_ms"] - oll["recognition_ms"]
+    end = stages[p]["end_ms"] if p is not None else oll["end_ms"]
+    pll_moves = oll["moves"][i:] + (stages[p]["moves"] if p is not None else [])
+    new_oll = {**oll, "moves": oll["moves"][:i], "end_ms": times[i - 1], "time_ms": times[i - 1] - prev_end}
+    new_oll["tps"] = len(new_oll["moves"]) / max((times[i - 1] - oll["start_ms"]) / 1000, 1e-3)
+    new_pll = {
+        "name": "PLL",
+        "moves": pll_moves,
+        "start_ms": times[i],
+        "end_ms": end,
+        "recognition_ms": times[i] - times[i - 1],
+        "time_ms": end - times[i - 1],
+        "tps": len(pll_moves) / max((end - times[i]) / 1000, 1e-3),
+    }
+    stages[o] = new_oll
+    if p is not None:
+        stages[p] = new_pll
+    else:
+        stages.insert(o + 1, new_pll)
+    return {"case": case, "alg": alg}

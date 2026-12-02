@@ -123,6 +123,13 @@ def analyse(
     spans = [s for s in holds["spans"] if s.end >= solve_part["start_ms"]] or holds["spans"][-1:]
     events = cuber_notation(turns, spans)
     stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
+    pll_found = None
+    if stages.get("cross_face"):
+        from dualcam.analysis.lastlayer import pll_in_oll
+
+        # a PLL alg of the cuber's whole inside the OLL step (a misread turn kept the top from showing oriented)
+        last_face = FACES[OPPOSITE[FACES.index(stages["cross_face"])]]
+        pll_found = pll_in_oll(stages["stages"], turns, last_face, extra_algs)
     # The replay: the scramble in its hold, the rotation to the first hold of the solve, then the moves as written.
     # It must end solved, whatever the holds found: checked here on the cube model (which matches cubing.js)
     inspection = rotation_between(hold, spans[0].hold) if spans else ""
@@ -149,6 +156,9 @@ def analyse(
             for tok in st["moves"]:
                 state = state[_perm(tok)]
         out["oll_case"], out["pll_case"] = names.get("OLL"), names.get("PLL")
+        if pll_found:
+            out["pll_case"] = pll_found["case"]
+            out["pll_from_alg"] = True
         out["cross"] = cross_summary(start_colours, stages, spans, turns)
         from dualcam.analysis.cases import OLL_ALGS, PLL_ALGS
         from dualcam.analysis.cfop import COLOUR_NAMES
@@ -181,6 +191,22 @@ def analyse(
         from dualcam.analysis.lastlayer import last_layer
 
         out["last_layer"] = last_layer(start_colours, stages, turns, extra_algs)
+        if pll_found:
+            # the states around it are off by the misread turn: the PLL is the alg found, as the cuber did it
+            out["step_labels"]["PLL"] = "PLL"
+            out["last_layer"]["PLL"] = {
+                "two_look": False,
+                "looks": [
+                    {
+                        "case": pll_found["case"],
+                        "alg": pll_found["alg"],
+                        "verdict": "clean",
+                        "text": "your alg (found in the moves: the cameras misread a turn just before it)",
+                        "part": "PLL",
+                        "turns": len(next(s for s in stages["stages"] if s["name"] == "PLL")["moves"]),
+                    }
+                ],
+            }
         from dualcam.analysis.coach import coach_solve, gaps
 
         pause_list = gaps([t for _, t in turns], [st["start_ms"] for st in stages["stages"] if st["moves"]])
