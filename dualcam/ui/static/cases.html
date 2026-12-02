@@ -170,6 +170,7 @@ function caseCard(c) {
         ${c.drill_ms >= 10 ? `<span>Costs you</span><span><b>~${(c.drill_ms / 1000).toFixed(2)} s</b> per solve</span>` : ""}
         ${c.n ? `<span>Recognition</span><span>${fmt(c.look)}</span><span>Execution</span><span>${fmt(c.exec)}</span><span>Best</span><span>${fmt(c.best)}</span>` : ""}
         ${p.named ? `<span>Named (practice)</span><span>${p.named_right}/${p.named} · ${fmt(p.look)}</span>` : ""}
+        ${p.cam_look != null ? `<span>Look (practice)</span><span>${fmt(p.cam_look)}</span>` : ""}
         ${p.exec != null ? `<span>Alg (practice)</span><span>${fmt(p.exec)} · best ${fmt(p.best_exec)}</span>` : ""}
       </div>
       ${chips}

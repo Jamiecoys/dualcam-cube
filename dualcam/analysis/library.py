@@ -80,6 +80,10 @@ def case_library(rows: list[dict], practice: list[dict] | None = None, extra: di
                         "look": _mean(rec),
                         "exec": _mean(exe),
                         "best_exec": min(exe, default=None),
+                        # camera-timed tries: the look from seeing the case set up to the first turn
+                        "cam_look": _mean(
+                            [x["rec_ms"] for x in d if x.get("mode") == "execution" and x.get("rec_ms") is not None]
+                        ),
                     },
                 }
             )

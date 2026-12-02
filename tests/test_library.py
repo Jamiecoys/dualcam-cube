@@ -50,7 +50,7 @@ def test_library_stats():
     assert len(lib["PLL"]) == 21 and len(lib["OLL"]) == 57
     t = next(c for c in lib["PLL"] if c["case"] == "T")
     assert t["n"] == 2 and t["look"] == 700 and t["exec"] == 1800 and t["verdicts"] == {"clean": 1, "slip": 1}
-    assert t["practice"] == {"n": 3, "named": 2, "named_right": 1, "look": 800, "exec": 1500, "best_exec": 1500}
+    assert t["practice"] == {"n": 3, "named": 2, "named_right": 1, "look": 800, "exec": 1500, "best_exec": 1500, "cam_look": None}
     t1 = next(c for c in lib["OLL"] if c["case"] == "T 1")
     assert t1["n"] == 2 and t1["two_look"] == 1 and t1["exec"] == 1500  # 2-look solves left out of execution
 
@@ -162,3 +162,12 @@ def test_worth_drilling_is_time_over_your_typical_case_times_how_often():
     assert lib["T"]["drill_ms"] == pytest.approx((4000 - 3000) * 2 / 4)  # 1 s slower, in half the solves
     assert lib["Ub"]["drill_ms"] == 0.0  # faster than typical, and seen once
     assert lib["Aa"]["drill_ms"] == 0.0 and lib["Aa"]["time"] is None  # never seen
+
+
+def test_camera_tries_give_the_look_time():
+    practice = [
+        {"kind": "OLL", "case": "T 1", "mode": "execution", "ms": 1200, "ok": True, "rec_ms": 900, "camera": True},
+        {"kind": "OLL", "case": "T 1", "mode": "execution", "ms": 1000, "ok": True, "rec_ms": 700, "camera": True},
+    ]
+    t1 = next(c for c in case_library([], practice)["OLL"] if c["case"] == "T 1")
+    assert t1["practice"]["cam_look"] == 800 and t1["practice"]["exec"] == 1100
