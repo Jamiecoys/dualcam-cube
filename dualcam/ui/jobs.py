@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
@@ -24,6 +25,7 @@ class Jobs:
         self._current_id: str | None = None
         self._skip: set[str] = set()
         self._dirs: dict[str, Path] = {}
+        self._queued_at: dict[str, float] = {}  # when each was queued: its wait is saved with its processing time
         self._thread = threading.Thread(target=self._loop, name="jobs", daemon=True)
         self._thread.start()
 
@@ -33,6 +35,7 @@ class Jobs:
             self._dirs[session.name] = session
             self._skip.discard(session.name)
             self._queue.append(session)
+            self._queued_at[session.name] = time.time()
             self._state[session.name] = "queued"
         self._wake.set()
 
@@ -48,6 +51,7 @@ class Jobs:
             self._skip.discard(session.name)
             self._queue = deque(s for s in self._queue if s.name != session.name)
             self._queue.appendleft(session)
+            self._queued_at.setdefault(session.name, time.time())
             self._state[session.name] = "queued"
         self._wake.set()
         return "queued"
@@ -161,14 +165,25 @@ class Jobs:
                     self._wake.clear()
                     continue
             ok = True
+            began = time.time()
+            took: dict[str, float] = {}
             for step, label in (("read", "reading"), ("decode", "decoding")):
                 with self._lock:
                     if session.name in self._skip:
                         break
                     self._state[session.name] = label
+                t = time.time()
                 if not self._run(step, session):
                     ok = False
                     break
+                took[f"{step}_s"] = round(time.time() - t, 1)
+            if ok and len(took) == 2 and session.is_dir():
+                # how long it took (shown on the solve's page): each step, and the wait in the queue before
+                with self._lock:
+                    queued = self._queued_at.pop(session.name, began)
+                (session / "processing.json").write_text(
+                    json.dumps({**took, "total_s": round(time.time() - began, 1), "waited_s": round(began - queued, 1)})
+                )
             with self._lock:
                 if session.name in self._skip:
                     self._state[session.name] = "skipped"

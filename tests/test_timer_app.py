@@ -314,3 +314,15 @@ def test_esc_cancels_the_solve_kept_invalid_and_not_processed(app):
     assert not any(n == r["session"] for _, n in ran)  # not queued
     assert client.post("/api/live/cancel").status_code == 409  # nothing recording
     assert client.post(f"/api/sessions/{r['session']}/next").json()["job"] == "queued"  # asked for: processed
+
+
+def test_processing_time_is_saved_with_the_solve(tmp_path):
+    (tmp_path / "a").mkdir()
+    jobs = Jobs(run=lambda step, s: time.sleep(0.05) or True)
+    jobs.add(tmp_path / "a")
+    for _ in range(100):
+        if jobs.state("a") == "done":
+            break
+        time.sleep(0.02)
+    p = json.loads((tmp_path / "a" / "processing.json").read_text())
+    assert p["read_s"] >= 0 and p["decode_s"] >= 0 and p["total_s"] >= p["read_s"] and p["waited_s"] >= 0

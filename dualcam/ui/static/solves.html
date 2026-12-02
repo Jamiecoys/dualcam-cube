@@ -60,7 +60,10 @@
   .videos { position: relative; }
   .videos video { width: 100%; display: block; border-radius: 8px; background: #000; }
   .videos .pip { position: absolute; right: 10px; bottom: 10px; width: 34%; border: 2px solid var(--panel);
-                 border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+                 border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; }
+  .videos .pip.tl { top: 10px; left: 10px; right: auto; bottom: auto; }
+  .videos .pip.tr { top: 10px; right: 10px; bottom: auto; }
+  .videos .pip.bl { left: 10px; right: auto; }
   .videos.side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .videos.side .pip { position: static; width: 100%; border: 0; box-shadow: none; }
   .videos.mac .pip { display: none; }
@@ -165,6 +168,7 @@ function looksHtml(name) {
 }
 const COL = n => n === "cross" ? "var(--cross)" : n.startsWith("F2L") ? "var(--f2l)" : n === "OLL" ? "var(--oll)" : "var(--pll)";
 const fmt = ms => ms == null ? "–" : (ms / 1000).toFixed(2) + " s";
+const fmtS = s => s == null ? "–" : s >= 60 ? `${Math.floor(s / 60)} m ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const $ = id => document.getElementById(id);
 
@@ -215,7 +219,7 @@ async function show(id) {
     <div class="player">
       <div class="videos" id="videos">
         <video id="v0" src="${vid(0)}" muted playsinline preload="auto"></video>
-        <video id="v1" class="pip" src="${vid(1)}" muted playsinline preload="auto"></video>
+        <video id="v1" class="pip" src="${vid(1)}" muted playsinline preload="auto" title="Click to move it to another corner"></video>
       </div>
       <div class="card cubebox">
         <div class="steptitle"><span class="dot" id="sdot"></span><span id="stitle"></span><span class="sub" id="ssub"></span></div>
@@ -394,6 +398,9 @@ function buildCoach(a) {
     ["Cross", x.your_moves != null ? `${x.your_moves} moves · shortest ${x.optimal_moves}: ${esc(x.optimal)}` : "–"],
     ["F2L", `${m.f2l_moves} moves in ${fmt(m.f2l_ms)}`],
     ["Rotations", m.rotations],
+    ["Cameras", (cs => `${cs.length}${cs.length ? ": " + cs.map(c => esc(c.name)).join(", ") : ""}`)(P.data.meta.cameras || [])],
+    ["Processing", (p => p ? `${fmtS(p.total_s)} (reading ${fmtS(p.read_s)}, finding the moves ${fmtS(p.decode_s)})${p.waited_s >= 1 ? ` · waited ${fmtS(p.waited_s)} in the queue` : ""}`
+      : '<span class="note">not recorded (processed before this was kept)</span>')(P.data.processing)],
   ].map(([k, v]) => `<span>${k}</span><div>${v}</div>`).join("");
 }
 
@@ -407,6 +414,18 @@ function wire() {
   $("bNextStep").onclick = () => gotoStep(Math.min(P.stages.length - 1, P.cur + 1));
   $("speed").onchange = e => { P.speed = +e.target.value; v0.playbackRate = v1.playbackRate = P.speed; };
   $("bLoop").onclick = () => { P.loop = !P.loop; $("bLoop").classList.toggle("on", P.loop); };
+  // the iPhone inset: a click moves it to the next corner (the cube is sometimes in the bottom right)
+  const CORNERS = ["br", "bl", "tl", "tr"];
+  let corner = "br";
+  try { corner = localStorage.getItem("dualcam.inset") || "br"; } catch (e) { /* not remembered */ }
+  const place = c => { corner = c; CORNERS.forEach(k => $("v1").classList.toggle(k, k === c && c !== "br")); };
+  place(CORNERS.includes(corner) ? corner : "br");
+  $("v1").onclick = e => {
+    if (!$("videos").className.match(/^videos$/)) return;  // only the inset moves
+    e.stopPropagation();
+    place(CORNERS[(CORNERS.indexOf(corner) + 1) % 4]);
+    try { localStorage.setItem("dualcam.inset", corner); } catch (err) { /* not remembered */ }
+  };
   $("cams").onchange = e => { $("videos").className = "videos" + (e.target.value === "pip" ? "" : " " + e.target.value); };
   v0.onplay = () => $("bPlay").textContent = "Pause";
   v0.onpause = () => $("bPlay").textContent = "Play";

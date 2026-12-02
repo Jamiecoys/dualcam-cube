@@ -199,6 +199,8 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
                 "inspection": analysis.get("inspection", "") if analysis else "",
             }
             out["decode"] = decoded
+        if (path / "processing.json").exists():
+            out["processing"] = json.loads((path / "processing.json").read_text())
         return out
 
     @app.post("/api/sessions/{session_id}/invalid")
