@@ -101,3 +101,50 @@ def test_tensor_planes():
     t = tensor(rgb)
     assert t.shape == (3, 2, 2) and t.dtype == np.float32
     assert np.all(t[0] == 1.0) and np.all(t[1] == 0.0) and np.allclose(t[2], 0.2)
+
+
+def _square_crop_whole_frame(frame, boxed, size):
+    """square_crop as it was before slicing the sampled block: the whole frame widened to int64."""
+    from dualcam.vision.geometry import FAR_TOO_LARGE, _jsr, js_round
+
+    height, width = frame.shape[:2]
+    out = np.zeros((size, size, 3), np.uint8)
+    side = max(boxed.w, boxed.h)
+    finite = all(math.isfinite(v) for v in (boxed.x, boxed.y, boxed.w, boxed.h))
+    if not finite or abs(side) > FAR_TOO_LARGE * max(width, height):
+        return out
+    left = boxed.x + boxed.w / 2.0 - side / 2.0
+    top = boxed.y + boxed.h / 2.0 - side / 2.0
+    scale = side / size
+    span = int(max(_jsr(scale), 1.0))
+    n = float(span * span)
+    pos = (np.arange(size, dtype=np.float64) + 0.5) * scale - span / 2.0
+    offs = np.arange(span, dtype=np.float64)
+    cols = np.clip(js_round(left + pos[:, None] + offs[None, :]), 0, width - 1).astype(np.int64)
+    rows = np.clip(js_round(top + pos[:, None] + offs[None, :]), 0, height - 1).astype(np.int64)
+    img = frame[..., :3].astype(np.int64)
+    sums = img[rows].sum(axis=1)[:, cols].sum(axis=2)
+    out[:] = np.rint(sums.astype(np.float64) / n).astype(np.uint8)
+    return out
+
+
+def test_square_crop_same_as_whole_frame_version():
+    rng = np.random.default_rng(7)
+    for height, width in [(48, 64), (90, 160), (37, 23)]:
+        frame = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
+        boxes = [
+            BoxF(-10, 5, 30, 20),  # past the left edge
+            BoxF(width - 12, 3, 25, 25),  # past the right edge
+            BoxF(4, -15, 20, 30),  # past the top
+            BoxF(6, height - 8, 18, 22),  # past the bottom
+            BoxF(-20, -20, width + 40, height + 40),  # past every edge
+            BoxF(-200, -150, 30, 30),  # wholly outside, above and left
+            BoxF(width + 100, height + 50, 12, 9),  # wholly outside, below and right
+            BoxF(width / 3, height / 3, 0.4, 0.7),  # smaller than a pixel
+        ]
+        for _ in range(60):
+            w, h = rng.uniform(0.5, 2.5 * width), rng.uniform(0.5, 2.5 * height)
+            boxes.append(BoxF(rng.uniform(-width, 2 * width), rng.uniform(-height, 2 * height), w, h))
+        for b in boxes:
+            for size in (8, 24, 33):
+                assert np.array_equal(square_crop(frame, b, size), _square_crop_whole_frame(frame, b, size)), (b, size)

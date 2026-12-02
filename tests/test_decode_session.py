@@ -183,3 +183,157 @@ def test_decode_session_recovers_one_move_scramble(tmp_path, monkeypatch):
     assert res["scramble_mismatch"] is False
     assert res["parts"][0]["met"] is True
     assert res["parts"][0]["agreement"] == 0.85
+
+
+def test_fit_ignores_empty_bins_but_needs_readings():
+    from dualcam.decode.fit import best_fit, smooth_fit
+
+    # a state shown before the timer, read 1 frame in 4: every other bin empty
+    f = np.array([-9.0, np.nan, -0.5, np.nan, -0.6, np.nan, -9.0])
+    counts = np.array([2, 0, 2, 0, 2, 0, 2])
+    assert best_fit(f, counts) > -1.0  # empty bins no longer count as a fit of −30
+    # a single lucky reading alone in its second does not win
+    lone = np.array([np.nan, np.nan, -0.1, np.nan, np.nan, np.nan, -4.0, -4.0, -4.0, -4.0])
+    lone_counts = np.array([0, 0, 1, 0, 0, 0, 3, 3, 3, 3])
+    assert np.isinf(smooth_fit(lone, lone_counts)[:4]).all()
+    assert best_fit(lone, lone_counts) == -4.0
+    # no readings at all: the old floor
+    assert best_fit(np.array([np.nan, np.nan]), np.array([0, 0])) == -30.0
+
+
+def test_detect_hold_with_sparse_readings_before_the_timer():
+    # the scrambled cube held still, read only every 4th frame (one reading each 133 ms): the hold fits well
+    state = scrambled(SCRAMBLE, "x2 y2")
+    readings = []
+    for k in range(10):
+        readings += _readings_for_state(state, start_ms=k * 600.0, count=1)
+    prepared = [p for p in (prepare(r, 0.05) for r in readings) if p is not None]
+    h, fit = detect_hold(prepared, SCRAMBLE, 0.05)
+    assert np.array_equal(scrambled(SCRAMBLE, h), state)
+    assert fit > SCRAMBLE_FIT
+
+
+def _timed_session(tmp_path, scramble, start_state, cams=(0,)):
+    """A timed session: the cube held in `start_state` for a second, then solved (readings show solved)."""
+    records = []
+    solved = Cube.solved().colors().astype(np.uint8)
+    for t, state in [(100.0 + 100 * k, start_state) for k in range(8)] + [(1300.0 + 100 * k, solved) for k in range(5)]:
+        for cam in cams:
+            fs = []
+            for f in (0, 1, 2):
+                cells = []
+                for i in range(9):
+                    p = [0.02] * 6
+                    p[int(state[f * 9 + i])] = 0.90
+                    cells.append(p)
+                fs.append({"center": f, "stickers": cells})
+            records.append({"cam": cam, "frame": 0, "t": t, "crop": [0, 0, 10, 10], "motion": 0.0, "faces": fs})
+    with (tmp_path / "readings.jsonl").open("w") as fh:
+        for r in records:
+            fh.write(json.dumps(r) + "\n")
+    meta = {"scramble": scramble, "cameras": [{"id": c, "name": f"cam{c}"} for c in cams]}
+    meta["timer"] = {"start": 1000.0, "stop": 1800.0}
+    (tmp_path / "session.json").write_text(json.dumps(meta))
+
+
+def test_backward_search_when_not_followed_from_a_fitting_scramble(tmp_path, monkeypatch):
+    import dualcam.decode.session as sess_mod
+
+    written = "R U F' D2 L"
+    written_state = scrambled(written, "")
+    true_state = scrambled("R U F' D2 L B", "")
+    # readings show the written scramble (so no mismatch is flagged), yet only the true start is followed
+    _timed_session(tmp_path, written, written_state)
+
+    def fake_decode(start, end, readings, o=None, on_progress=None):
+        if np.array_equal(start, true_state):
+            return DecodeResult([TimedMove("R", 1200.0)], True, 0.9, [], len(readings))
+        return DecodeResult([], False, 0.3, [1200.0], len(readings))
+
+    calls = []
+    monkeypatch.setattr(sess_mod, "backward_states", lambda end, r, o=None, k=3: calls.append(1) or [true_state])
+    monkeypatch.setattr(sess_mod, "decode", fake_decode)
+    monkeypatch.setattr(
+        "dualcam.analysis.solve.analyse",
+        lambda *a, **k: {"cuber": "R", "oll_case": "1", "pll_case": "Aa", "camera_rotations": {}},
+    )
+    res = decode_session(tmp_path, o=Options(beam=64), hold="", includes_scramble=False, progress=lambda *_: None)
+    assert res["scramble_mismatch"] is False and calls
+    assert res["parts"][0]["met"] is True and res["parts"][0]["agreement"] == 0.9
+    assert res["scramble_differences"] == int((true_state != written_state).sum())
+
+
+def _retry_case(tmp_path, monkeypatch, base, quick, base_cases, quick_cases):
+    """decode_session where the normal decode gives `base` (agreement, met) and min_turn 55 gives `quick`."""
+    import dualcam.decode.session as sess_mod
+
+    written = "R U F' D2 L"
+    _timed_session(tmp_path, written, scrambled(written, ""))
+    seen = []
+
+    def fake_decode(start, end, readings, o=None, on_progress=None):
+        seen.append(o.min_turn_ms)
+        ag, met = quick if o.min_turn_ms == 55.0 else base
+        token = "U" if o.min_turn_ms == 55.0 else "R"
+        return DecodeResult([TimedMove(token, 1200.0)], met, ag, [], len(readings))
+
+    def fake_analyse(records, part, *a, **k):
+        oll, pll = quick_cases if part["simplified"] == "U" else base_cases
+        return {"cuber": part["simplified"], "oll_case": oll, "pll_case": pll, "camera_rotations": {}}
+
+    monkeypatch.setattr(sess_mod, "decode", fake_decode)
+    monkeypatch.setattr("dualcam.analysis.solve.analyse", fake_analyse)
+    res = decode_session(tmp_path, o=Options(beam=64), hold="", includes_scramble=False, progress=lambda *_: None)
+    return res, seen
+
+
+def test_quick_turn_retry_kept_when_agreement_rises(tmp_path, monkeypatch):
+    res, seen = _retry_case(tmp_path, monkeypatch, (0.74, True), (0.83, True), ("skip", "skip"), ("1", "Aa"))
+    assert seen == [70.0, 55.0]
+    assert res["retry"] == "min_turn_55" and res["parts"][0]["agreement"] == 0.83
+    assert res["analysis"]["pll_case"] == "Aa"
+
+
+def test_quick_turn_retry_kept_when_it_names_skipped_cases(tmp_path, monkeypatch):
+    res, _ = _retry_case(tmp_path, monkeypatch, (0.85, True), (0.85, True), (None, "skip"), ("21", "T"))
+    assert res["retry"] == "min_turn_55" and res["analysis"]["oll_case"] == "21"
+
+
+def test_quick_turn_retry_rejected(tmp_path, monkeypatch):
+    # no better and still both skipped (20261201-142649); better but not followed; a sure solve is not retried
+    for quick, quick_cases in [((0.70, True), ("skip", "skip")), ((0.9, False), ("1", "Aa"))]:
+        res, _ = _retry_case(tmp_path, monkeypatch, (0.71, True), quick, ("skip", "skip"), quick_cases)
+        assert "retry" not in res and res["parts"][0]["agreement"] == 0.71 and res["analysis"]["cuber"] == "R"
+    res, seen = _retry_case(tmp_path, monkeypatch, (0.85, True), (0.95, True), ("1", "Aa"), ("2", "Ab"))
+    assert seen == [70.0] and "retry" not in res
+
+
+def test_scramble_poorly_seen_still_tries_the_written_one(tmp_path, monkeypatch):
+    import dualcam.decode.session as sess_mod
+
+    written = "R U F' D2 L"
+    written_state = scrambled(written, "")
+    other = scrambled("B2 D L' U2", "")
+    # untimed, scramble recorded, the scrambled cube never seen clearly (readings show another state)
+    _timed_session(tmp_path, written, other)
+    meta = json.loads((tmp_path / "session.json").read_text())
+    del meta["timer"]
+    (tmp_path / "session.json").write_text(json.dumps(meta))
+
+    def fake_decode(start, end, readings, o=None, on_progress=None):
+        if np.array_equal(start, written_state):
+            return DecodeResult([TimedMove("R", 1400.0)], True, 0.8, [], len(readings))
+        return DecodeResult([], False, 0.35, [1400.0], len(readings))
+
+    monkeypatch.setattr(sess_mod, "forward_states", lambda start, r, o=None, k=3: [other])
+    monkeypatch.setattr(sess_mod, "decode", fake_decode)
+    monkeypatch.setattr(
+        "dualcam.analysis.solve.analyse",
+        lambda *a, **k: {"cuber": "R", "oll_case": "1", "pll_case": "Aa", "camera_rotations": {}},
+    )
+    res = decode_session(
+        tmp_path, o=Options(beam=64), hold="", includes_scramble=True, progress=lambda *_: None, scramble_part=False
+    )
+    assert res["hold_fit"] < SCRAMBLE_FIT
+    assert res["parts"][0]["met"] is True and res["parts"][0]["agreement"] == 0.8
+    assert "scramble_as_written" not in res and "start_scramble" not in res

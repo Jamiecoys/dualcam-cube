@@ -8,7 +8,7 @@ holding the cube another way (e.g. yellow on top) turns other colours: the hold 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -17,16 +17,18 @@ from dualcam.cube.notation import format_alg, invert, parse_alg, simplify
 from dualcam.cube.state import Cube
 from dualcam.decode.beam import Options
 from dualcam.decode.decoder import DecodeResult, backward_states, decode, face_tokens, forward_states
+from dualcam.decode.fit import best_fit, fit_bins, state_window
 from dualcam.decode.readings import Prepared, Reading, merge_session, prepare
 from dualcam.decode.sequences import MOVES, hashes
 from dualcam.vision.read_session import load_readings
 
 SOLVED = Cube.solved().colors().astype(np.uint8)
-# Score bins for finding when the cube shows a state, ms
-BIN_MS = 250.0
 # A hold whose scrambled state fits no better than this was not what the cube showed: the scramble was not done as
 # written (a turn missed or turned the other way). The fit of a state shown is about −3; of one not shown, −9
 SCRAMBLE_FIT = -6.0
+# A followed solve this doubtful is tried again allowing turns this quick, ms (see `decode_session`)
+DOUBTFUL_AGREEMENT = 0.78
+QUICK_TURN_MS = 55.0
 
 
 def holds() -> list[str]:
@@ -68,27 +70,13 @@ def scramble_for(state: np.ndarray, hold: str) -> str | None:
     return out if np.array_equal(scrambled(out, hold), state) else None
 
 
-def _fit_bins(prepared: list[Prepared], state: np.ndarray, misread: float) -> tuple[np.ndarray, np.ndarray]:
-    """Mean of (reading's score for `state` − its best possible) per time bin: near 0 where the cube shows `state`."""
-    keep = float(np.log(1 - misread))
-    t = np.array([p.start for p in prepared])
-    v = np.array([float(p.score(state[None], keep)[0]) - p.bound(keep) for p in prepared])
-    bins = np.floor(t / BIN_MS).astype(int)
-    n = bins.max() + 1 if len(bins) else 0
-    sums = np.bincount(bins, weights=v, minlength=n)
-    counts = np.bincount(bins, minlength=n)
-    with np.errstate(invalid="ignore"):
-        return np.where(counts > 0, sums / np.maximum(counts, 1), np.nan), counts
-
-
 def detect_hold(prepared: list[Prepared], scramble: str, misread: float) -> tuple[str, float]:
     """The hold whose scrambled state some second of the recording fits best."""
     best = ("", -np.inf)
     for h in holds():
-        f, _ = _fit_bins(prepared, scrambled(scramble, h), misread)
-        smooth = np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same")
-        if smooth.max() > best[1]:
-            best = (h, float(smooth.max()))
+        fit = best_fit(*fit_bins(prepared, scrambled(scramble, h), misread))
+        if fit > best[1]:
+            best = (h, fit)
     return best
 
 
@@ -127,28 +115,6 @@ def _recover_scramble(
     scores /= len(prepared_pre)
     k = int(np.argmax(scores))
     return states[k], float(scores[k])
-
-
-@dataclass
-class Window:
-    start: float
-    end: float
-    fit: float  # mean fit over it (0 = perfect)
-
-
-def state_window(prepared: list[Prepared], state: np.ndarray, misread: float, slack: float = 4.0) -> Window | None:
-    """The stretch of time when the cube shows `state`: the best second, widened while the fit stays near it."""
-    f, _ = _fit_bins(prepared, state, misread)
-    if not np.isfinite(f).any():
-        return None
-    smooth = np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same")
-    k = int(np.argmax(smooth))
-    lo = hi = k
-    while lo > 0 and smooth[lo - 1] >= smooth[k] - slack:
-        lo -= 1
-    while hi + 1 < len(smooth) and smooth[hi + 1] >= smooth[k] - slack:
-        hi += 1
-    return Window(lo * BIN_MS, (hi + 1) * BIN_MS, float(smooth[k]))
 
 
 @dataclass
@@ -205,10 +171,8 @@ def decode_session(
     if hold_auto:
         hold, hold_fit = detect_hold(prepared, scramble, o.misread)
     else:
-        f, _ = _fit_bins(prepared, scrambled(scramble, hold), o.misread)
-        hold_fit = (
-            float(np.convolve(np.nan_to_num(f, nan=-30.0), np.ones(4) / 4, mode="same").max()) if len(f) else None
-        )
+        f, counts = fit_bins(prepared, scrambled(scramble, hold), o.misread)
+        hold_fit = best_fit(f, counts) if len(f) else None
     if hold_fit is not None:
         progress(f"  hold: {hold or 'white top, green front'} (fit {hold_fit:.1f})")
     w_state = scrambled(scramble, hold)
@@ -278,33 +242,30 @@ def decode_session(
         progress(f"  the scrambled state is never clearly seen (fit {hold_fit:.1f}): following the scramble as done")
         lo, hi = segs[0][3], segs[0][4]
         candidates = forward_states(SOLVED, [r for r in readings if lo <= r.start < hi], o, k=3)
-        result["scramble_as_written"] = False
         best = None
-        for cand in candidates:
-            sl = [r for r in readings if segs[1][3] <= r.start < segs[1][4]]
+        sl = [r for r in readings if segs[1][3] <= r.start < segs[1][4]]
+        # The written scramble stays a candidate: a poor fit may only be a poor view of it (20261201-172915 was
+        # followed from it, agreement 0.79, and from none of the states followed forwards)
+        for cand in [*candidates, w_state]:
             res = decode(cand, SOLVED, sl, o)
             if best is None or (res.solved, res.agreement) > (best[1].solved, best[1].agreement):
                 best = (cand, res)
-        w_state = best[0]
-        diff = int((w_state != scrambled(scramble, hold)).sum())
-        result["scramble_differences"] = diff
-        result["start_scramble"] = scramble_for(w_state, hold)
-        progress(f"  scrambled state as done differs from the written one in {diff} stickers")
-        segs = [(segs[0][0], SOLVED, w_state, segs[0][3], segs[0][4], None), (segs[1][0], w_state, *segs[1][2:])]
+        if best[0] is w_state:
+            progress("  the solve is followed best from the scramble as written")
+        else:
+            w_state = best[0]
+            result["scramble_as_written"] = False
+            diff = int((w_state != scrambled(scramble, hold)).sum())
+            result["scramble_differences"] = diff
+            result["start_scramble"] = scramble_for(w_state, hold)
+            progress(f"  scrambled state as done differs from the written one in {diff} stickers")
+            segs = [(segs[0][0], SOLVED, w_state, segs[0][3], segs[0][4], None), (segs[1][0], w_state, *segs[1][2:])]
         a_solve = best[1]
     elif scramble_mismatch and "start" in timer and not includes_scramble:
         # Timed, scramble not seen done, and the cube at the start is not the written scramble: follow the solve
         # (and the inspection before it, cube held still) backwards from solved to where it really started
         progress(f"  the cube was not scrambled as written (fit {hold_fit:.1f}): finding where the solve started")
-        lo, hi = segs[-1][3], segs[-1][4]
-        before = [r for r in readings if r.start < hi]
-        candidates = backward_states(SOLVED, before, o, k=3)
-        best = None
-        sl = [r for r in readings if lo <= r.start < hi]
-        for cand in [*candidates, w_state]:
-            res = decode(cand, SOLVED, sl, o)
-            if best is None or (res.solved, res.agreement) > (best[1].solved, best[1].agreement):
-                best = (cand, res)
+        best = _find_start(readings, segs[-1][3], segs[-1][4], o, [w_state])
         w_state = best[0]
         result["scramble_differences"] = int((w_state != scrambled(scramble, hold)).sum())
         result["start_scramble"] = scramble_for(w_state, hold)
@@ -352,29 +313,41 @@ def decode_session(
                 if (alone.solved, alone.agreement) > (res.solved, res.agreement):
                     res = alone
                     result["solve_cameras"] = [c]
+        res_readings, res_o = part_readings, o  # what the result kept was decoded from
+        if name == "solve" and result.get("solve_cameras"):
+            res_readings = [r for r in part_readings if r.cam in result["solve_cameras"]]
         # Still not followed: once more with a beam four times as wide (the right state may have fallen out of it
         # before a hard stretch; this followed 1 of 4 broken solves, 2026-12-02)
         if name == "solve" and not res.solved:
-            from dataclasses import replace as _replace
-
-            wide = decode(a, b, part_readings, _replace(o, beam=o.beam * 4))
+            wide = decode(a, b, part_readings, replace(o, beam=o.beam * 4))
             progress(f"  solve with a wider beam: followed {wide.solved}, agreement {wide.agreement:.2f}")
             if (wide.solved, wide.agreement) > (res.solved, res.agreement):
-                res = wide
+                res, res_readings, res_o = wide, part_readings, replace(o, beam=o.beam * 4)
                 result["wide_beam"] = True
+        # Timed and still not followed from the written scramble, though its fit did not say it was not done as
+        # written: look for where the solve really started too (followed 20261202-142305 once the fit ignored the
+        # empty bins before the timer)
+        if name == "solve" and not res.solved and "start" in timer and not includes_scramble and a_solve is None:
+            progress("  solve not followed from the written scramble: finding where it started")
+            cand, back = _find_start(readings, lo, hi, o, [])
+            if (back.solved, back.agreement) > (res.solved, res.agreement):
+                res, a, res_readings, res_o = back, cand, part_readings, o
+                result.pop("solve_cameras", None)
+                result.pop("wide_beam", None)
+                result["scramble_differences"] = int((cand != written_state).sum())
+                result["start_scramble"] = scramble_for(cand, hold)
         if name == "solve" and not includes_scramble and scramble_mismatch and not res.solved:
             prepared_pre = [p for p in prepared if p.start < split]
             recovered = _recover_scramble(prepared_pre, scramble, hold, o.misread)
             if recovered is not None and recovered[1] >= SCRAMBLE_FIT:
-                best_state, best_fit = recovered
+                best_state, edit_fit = recovered
                 retry = decode(best_state, SOLVED, part_readings, o)
                 progress(
-                    f"  solve from 1-edit scramble (fit {best_fit:.1f}): "
+                    f"  solve from 1-edit scramble (fit {edit_fit:.1f}): "
                     f"followed {retry.solved}, agreement {retry.agreement:.2f}"
                 )
                 if retry.solved:
-                    res = retry
-                    a = best_state
+                    res, a, res_readings, res_o = retry, best_state, part_readings, o
                     result.pop("solve_cameras", None)
                     result.pop("wide_beam", None)
                     result["scramble_as_written"] = False
@@ -383,28 +356,46 @@ def decode_session(
                     result["scramble_mismatch"] = False
         done_before += size
         part = _part(name, res, lo, hi, expected)
-        found[i] = asdict(part)
-        extra = f", edit distance {part.edit_distance} to the scramble" if part.edit_distance is not None else ""
-        progress(
-            f"  {name}: {len(part.simplified.split())} moves, met {part.met}, agreement {part.agreement:.2f}{extra}"
-        )
-        if name == "solve" and part.met:
+        learn = (0.0, split) if includes_scramble else None
+
+        def analysis_of(part: Part, a=a, learn=learn) -> dict:
             from dualcam.analysis.solve import analyse
 
-            learn = (0.0, split) if includes_scramble else None
-            saved = _saved_calibration(session, meta)
-            result["analysis"] = analyse(
+            return analyse(
                 records if cams is None else [r for r in records if r["cam"] in cams],
                 asdict(part),
                 a,
                 hold,
                 learn,
                 result.get("start_scramble") or scramble,
-                saved,
+                _saved_calibration(session, meta),
                 _user_algs(session),
                 meta.get("fronts"),
                 session.parent,
             )
+
+        if name == "solve" and part.met:
+            result["analysis"] = analysis_of(part)
+            # Followed, but doubtfully (low agreement, or both OLL and PLL skipped: turns run together into a long
+            # cross): once more letting turns be as quick as 55 ms, kept only when clearly better and still followed
+            if res_o.min_turn_ms > QUICK_TURN_MS and (
+                res.agreement < DOUBTFUL_AGREEMENT or _ll_skipped(result["analysis"])
+            ):
+                quick = decode(a, b, res_readings, replace(res_o, min_turn_ms=QUICK_TURN_MS))
+                progress(f"  solve with quicker turns: followed {quick.solved}, agreement {quick.agreement:.2f}")
+                if quick.solved:
+                    q_part = _part(name, quick, lo, hi, expected)
+                    q_analysis = analysis_of(q_part)
+                    named = _ll_skipped(result["analysis"]) and _ll_named(q_analysis)
+                    if quick.agreement >= res.agreement + 0.01 or named:
+                        res, part, result["analysis"] = quick, q_part, q_analysis
+                        result["retry"] = "min_turn_55"
+        found[i] = asdict(part)
+        extra = f", edit distance {part.edit_distance} to the scramble" if part.edit_distance is not None else ""
+        progress(
+            f"  {name}: {len(part.simplified.split())} moves, met {part.met}, agreement {part.agreement:.2f}{extra}"
+        )
+        if name == "solve" and part.met:
             if learn:  # a scramble watched in a known hold: keep its camera rotations for timer-only recordings
                 _keep_calibration(session, meta, result["analysis"])
             progress(f"  solve as written: {result['analysis']['cuber']}")
@@ -413,6 +404,29 @@ def decode_session(
     result["parts"] = [found[i] for i in range(len(segs))]
     bar.update(1.0, "done", force=True)
     return result
+
+
+def _find_start(
+    readings: list[Reading], lo: float, hi: float, o: Options, others: list[np.ndarray]
+) -> tuple[np.ndarray, DecodeResult]:
+    """Where a timed solve (from `lo` to `hi`) really started: the solve and the inspection before it (cube held
+    still) followed backwards from solved; each start found, and `others`, decoded forwards, the best kept."""
+    candidates = backward_states(SOLVED, [r for r in readings if r.start < hi], o, k=3)
+    sl = [r for r in readings if lo <= r.start < hi]
+    best = None
+    for cand in [*candidates, *others]:
+        res = decode(cand, SOLVED, sl, o)
+        if best is None or (res.solved, res.agreement) > (best[1].solved, best[1].agreement):
+            best = (cand, res)
+    return best
+
+
+def _ll_skipped(analysis: dict) -> bool:
+    return analysis.get("oll_case") in (None, "skip") and analysis.get("pll_case") in (None, "skip")
+
+
+def _ll_named(analysis: dict) -> bool:
+    return analysis.get("oll_case") not in (None, "skip") and analysis.get("pll_case") not in (None, "skip")
 
 
 def _saved_calibration(session: Path, meta: dict) -> dict[int, np.ndarray]:
