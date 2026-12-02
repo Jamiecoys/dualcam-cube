@@ -272,3 +272,16 @@ def forward_states(
         return [start]
     fwd = run_pass(start, plan.prepared, plan.fits, plan.weights, o, backwards=False)
     return [fwd[-1].states[i] for i in range(min(k, len(fwd[-1].states)))]
+
+
+def backward_states(end: np.ndarray, readings: list[Reading], o: Options | None = None, k: int = 3) -> list[np.ndarray]:
+    """The best `k` states the cube may have been in at the first reading, following the readings backwards from
+    `end` with no start fixed: where a solve really started, when the cube was not scrambled as written."""
+    o = o or Options()
+    plan = _plan(readings, o)
+    if plan is None:
+        return [end]
+    n = len(plan.prepared)
+    bwd_fits = [None] + [plan.fits[i] for i in range(n - 1, 0, -1)]
+    bwd = run_pass(end, plan.prepared[::-1], bwd_fits, plan.weights[::-1], o, backwards=True)
+    return [bwd[-1].states[i] for i in range(min(k, len(bwd[-1].states)))]

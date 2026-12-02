@@ -49,3 +49,23 @@ def test_finds_the_hold_and_the_scrambled_window():
     assert Cube.solved().apply(" ".join(in_hold("R U F' L2 D B", h))) == Cube.solved().apply(" ".join(moves))
     w = state_window(prepared, scrambled("R U F' L2 D B", h), 0.5)
     assert w is not None and w.start >= times[-1] - 300
+
+
+def test_paused_same_layer_turns_stay_apart():
+    from dualcam.analysis.solve import simplify_timed
+
+    # the end of one alg and the start of the next, a look apart: two turns, not R2
+    assert simplify_timed([("R'", 0.0), ("R'", 400.0)]) == [("R'", 0.0), ("R'", 400.0)]
+    assert simplify_timed([("R'", 0.0), ("R'", 100.0)]) == [("R2", 100.0)]
+    assert simplify_timed([("R", 0.0), ("R'", 900.0)]) == []  # a turn and its undo cancel whatever the pause
+
+
+def test_scramble_for_a_state_in_any_hold():
+    import numpy as np
+
+    from dualcam.decode.session import scramble_for, scrambled
+
+    for hold in ("", "x2 y2", "y'", "z2"):
+        state = scrambled("R U F' D2 L B' R2 U' B2", hold)
+        s = scramble_for(state, hold)
+        assert s is not None and np.array_equal(scrambled(s, hold), state)

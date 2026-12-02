@@ -16,7 +16,7 @@ import numpy as np
 from dualcam.cube.notation import format_alg, invert, parse_alg, simplify
 from dualcam.cube.state import Cube
 from dualcam.decode.beam import Options
-from dualcam.decode.decoder import DecodeResult, decode, face_tokens, forward_states
+from dualcam.decode.decoder import DecodeResult, backward_states, decode, face_tokens, forward_states
 from dualcam.decode.readings import Prepared, Reading, merge_session, prepare
 from dualcam.vision.read_session import load_readings
 
@@ -45,6 +45,26 @@ def in_hold(alg: str, hold: str) -> list[str]:
 
 def scrambled(scramble: str, hold: str) -> np.ndarray:
     return Cube.solved().apply(" ".join(in_hold(scramble, hold))).colors().astype(np.uint8)
+
+
+def scramble_for(state: np.ndarray, hold: str) -> str | None:
+    """A scramble, in the cuber's hold, that leads to `state` (colours as `scrambled` gives them): the cube's real
+    start when it was not scrambled as written. None without the solver or for an impossible state."""
+    try:
+        import kociemba
+    except ImportError:
+        return None
+    from dualcam.cube.notation import format_alg, invert
+
+    try:
+        solution = kociemba.solve("".join("URFDLB"[int(c)] for c in state))
+    except ValueError:
+        return None
+    moves = format_alg(invert(solution)).split()
+    # in_hold relabels faces for the hold; undo that relabelling
+    relabel = dict(zip(in_hold("U R F D L B", hold), "URFDLB", strict=True))
+    out = " ".join(relabel[m[0]] + m[1:] for m in moves)
+    return out if np.array_equal(scrambled(out, hold), state) else None
 
 
 def _fit_bins(prepared: list[Prepared], state: np.ndarray, misread: float) -> tuple[np.ndarray, np.ndarray]:
@@ -229,8 +249,28 @@ def decode_session(
         w_state = best[0]
         diff = int((w_state != scrambled(scramble, hold)).sum())
         result["scramble_differences"] = diff
+        result["start_scramble"] = scramble_for(w_state, hold)
         progress(f"  scrambled state as done differs from the written one in {diff} stickers")
         segs = [(segs[0][0], SOLVED, w_state, segs[0][3], segs[0][4], None), (segs[1][0], w_state, *segs[1][2:])]
+        a_solve = best[1]
+    elif scramble_mismatch and "start" in timer and not includes_scramble:
+        # Timed, scramble not seen done, and the cube at the start is not the written scramble: follow the solve
+        # (and the inspection before it, cube held still) backwards from solved to where it really started
+        progress(f"  the cube was not scrambled as written (fit {hold_fit:.1f}): finding where the solve started")
+        lo, hi = segs[-1][3], segs[-1][4]
+        before = [r for r in readings if r.start < hi]
+        candidates = backward_states(SOLVED, before, o, k=3)
+        best = None
+        sl = [r for r in readings if lo <= r.start < hi]
+        for cand in [*candidates, w_state]:
+            res = decode(cand, SOLVED, sl, o)
+            if best is None or (res.solved, res.agreement) > (best[1].solved, best[1].agreement):
+                best = (cand, res)
+        w_state = best[0]
+        result["scramble_differences"] = int((w_state != scrambled(scramble, hold)).sum())
+        result["start_scramble"] = scramble_for(w_state, hold)
+        progress(f"  the solve started {result['scramble_differences']} stickers away from the written scramble")
+        segs = [(*segs[-1][:1], w_state, *segs[-1][2:])]
         a_solve = best[1]
     else:
         a_solve = None
@@ -291,7 +331,7 @@ def decode_session(
                 a,
                 hold,
                 learn,
-                scramble,
+                result.get("start_scramble") or scramble,
                 saved,
                 _user_algs(session),
             )
@@ -350,7 +390,7 @@ def reanalyse(session: Path, progress=print) -> dict:
     cams = result.get("cams")
     if isinstance(cams, list):
         records = [r for r in records if r["cam"] in cams]
-    start = scrambled(result["scramble"], result["hold"])
+    start = scrambled(result.get("start_scramble") or result["scramble"], result["hold"])
     learn = (0.0, solve["start_ms"]) if result["includes_scramble"] else None
     result["analysis"] = analyse(
         records,
@@ -358,7 +398,7 @@ def reanalyse(session: Path, progress=print) -> dict:
         start,
         result["hold"],
         learn,
-        result["scramble"],
+        result.get("start_scramble") or result["scramble"],
         _saved_calibration(session, meta),
         _user_algs(session),
     )

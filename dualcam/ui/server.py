@@ -193,7 +193,8 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
             # The replay starts from the scramble as done in its hold, turned to the hold the solve starts in
             hold = decoded.get("hold", "")
             decoded["replay"] = {
-                "setup": f"{hold} {meta['scramble']}".strip(),
+                # the cube as it really started when it was not scrambled as written
+                "setup": f"{hold} {decoded.get('start_scramble') or meta['scramble']}".strip(),
                 "inspection": analysis.get("inspection", "") if analysis else "",
             }
             out["decode"] = decoded

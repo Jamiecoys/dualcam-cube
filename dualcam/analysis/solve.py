@@ -81,9 +81,12 @@ def holds_over_time(
     }
 
 
+MERGE_PAUSE_MS = 250.0  # same-layer turns this far apart are not merged into one (R' R' stays two turns)
+
+
 def simplify_timed(turns: list[tuple[str, float]]) -> list[tuple[str, float]]:
     """Face turns with times, merged as notation.simplify merges them (same layer across moves on one axis, which
-    commute): a merged turn takes the later time; turns that cancel go."""
+    commute): a merged turn takes the later time; turns that cancel go; turns a pause apart stay apart."""
     axis = {"U": 0, "D": 0, "R": 1, "L": 1, "F": 2, "B": 2}
     q = {"": 1, "2": 2, "'": 3}
     out: list[list] = []  # [face, quarter turns, t]
@@ -92,7 +95,10 @@ def simplify_timed(turns: list[tuple[str, float]]) -> list[tuple[str, float]]:
         k = len(out) - 1
         while k >= 0 and axis[out[k][0]] == axis[f] and out[k][0] != f:
             k -= 1
-        if k >= 0 and out[k][0] == f and axis[out[k][0]] == axis[f]:
+        # Two turns of one layer a pause apart are two actions (the end of one alg, the start of the next: R' | R'),
+        # kept apart so a step can end between them; a turn and its undo cancel whatever the pause
+        apart = k >= 0 and t - out[k][2] >= MERGE_PAUSE_MS and (out[k][1] + n) % 4 != 0
+        if k >= 0 and out[k][0] == f and axis[out[k][0]] == axis[f] and not apart:
             out[k][1] = (out[k][1] + n) % 4
             out[k][2] = t
             if out[k][1] == 0:
