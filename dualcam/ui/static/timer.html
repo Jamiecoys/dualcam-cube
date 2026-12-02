@@ -121,7 +121,7 @@
     <twisty-player class="net" id="net" visualization="2D" control-panel="none" background="none"></twisty-player>
     <div class="timer" id="timer">0.00</div>
     <div class="under"><span>ao5 <b id="ao5">–</b></span><span>ao12 <b id="ao12">–</b></span></div>
-    <div class="hint" id="hint">Scramble the cube in view of the cameras (the badge turns green when it matches), then hold space until the time turns green and let go to start. Recording starts when you press space.</div>
+    <div class="hint" id="hint">Scramble the cube in view of the cameras (the badge turns green when it matches), then hold space until the time turns green and let go to start. Recording starts when you press space; Esc cancels a solve (kept as invalid, not analysed)./div>
     <div class="opts">
       <label><input type="checkbox" id="insp"> WCA inspection (15 s)</label>
       <span>Ctrl+1 / 2 / 3: last solve OK / +2 / DNF · Ctrl+Z: remove last</span>
@@ -187,13 +187,14 @@ function renderTimes() {
     const bar = s.job && s.job !== "done" && s.job !== "failed"
       ? `<div class="pbar"><span style="width:${s.progress ? s.progress.fraction * 100 : 2}%"></span></div>` : "";
     const active = ["queued", "reading", "decoding"].includes(s.job);
+    const nextBtn = s.job === "queued" ? ` <button class="small" data-next="${esc(s.id)}" title="Analyse this solve next">next</button>` : "";
     const skipBtn = active ? ` <button class="small skip" data-skip="${esc(s.id)}" title="Don't analyse this solve now (you can process it later from Solves)">skip</button>` : "";
     const skipped = (s.job === "skipped" || s.skipped) && s.solve_ms == null;
-    const skipTag = skipped ? `<span class="skiptag">⏭ skipped</span><a class="again" data-again="${esc(s.id)}" title="Analyse it after all">process</a>` : "";
+    const skipTag = skipped ? `<span class="skiptag">⏭ skipped</span><a class="again" data-again="${esc(s.id)}" title="Analyse it after all">process</a> <a class="again" data-next="${esc(s.id)}" title="Analyse it next, before the others waiting">next</a>` : "";
     const n = s.invalid ? "" : --num;
     const inv = `<button class="small inv" data-inv="${esc(s.id)}" data-on="${s.invalid ? 0 : 1}" title="${s.invalid ? "Count this solve again" : "Invalid: keep it, but leave it out of every statistic"}">${s.invalid ? "↺ valid" : "✕"}</button>`;
     return `<tr data-id="${esc(s.id)}" class="${skipped ? "skipped" : ""} ${s.invalid ? "invalid" : ""}"><td class="n">${n}</td><td class="t">${esc(t)}</td>
-      <td class="info">${s.invalid ? '<span class="skiptag">invalid</span>' : ""}${esc(info)}${skipTag}${skipBtn}${bar}</td><td class="x">${inv}</td></tr>`;
+      <td class="info">${s.invalid ? '<span class="skiptag">invalid</span>' : ""}${esc(info)}${skipTag}${nextBtn}${skipBtn}${bar}</td><td class="x">${inv}</td></tr>`;
   }).join("");
   document.querySelectorAll("#times tr").forEach(tr => tr.onclick = () => location.href = `/solves#${tr.dataset.id}`);
   document.querySelectorAll("[data-skip]").forEach(b => b.onclick = async e => {
@@ -212,6 +213,12 @@ function renderTimes() {
     const on = b.dataset.on === "1";
     await fetch(`/api/sessions/${b.dataset.inv}/invalid`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({invalid: on})});
     toast(on ? "Marked invalid: left out of the statistics (↺ to undo)." : "Counted again.");
+    loadSessions();
+  });
+  document.querySelectorAll("[data-next]").forEach(a => a.onclick = async e => {
+    e.stopPropagation();
+    await fetch(`/api/sessions/${a.dataset.next}/next`, {method: "POST"});
+    toast("Analysed next.");
     loadSessions();
   });
   document.querySelectorAll("[data-again]").forEach(a => a.onclick = async e => {
@@ -266,6 +273,7 @@ function tick() {
 }
 window.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey) return shortcut(e);
+  if (e.key === "Escape" && ["running", "inspect", "holding", "ready"].includes(st)) { e.preventDefault(); cancel(); return; }
   if (st === "running") { e.preventDefault(); stop(); return; }
   if (e.code === "Space") {
     e.preventDefault();
@@ -314,6 +322,23 @@ async function stop() {
     await loadSessions();
     newScramble();
   }, 500);
+}
+// Esc: the solve is cancelled; kept as invalid, not processed until "process" is pressed on it
+async function cancel() {
+  const wasRunning = st === "running";
+  clearTimeout(holdTimer);
+  inspT0 = 0;
+  setState("saving");
+  $("timer").textContent = "cancelled";
+  if (armed) {
+    if (wasRunning) await mark("stop");
+    const r = await fetch("/api/live/cancel", {method: "POST"});
+    const out = r.ok ? await r.json() : null;
+    toast(out && out.kept ? 'Cancelled: kept as invalid, not analysed. Press "process" on it to analyse it.' : "Cancelled.");
+  }
+  armed = null;
+  await loadSessions();
+  newScramble();
 }
 async function shortcut(e) {
   const last = sessions.find(s => s.timer_ms != null);

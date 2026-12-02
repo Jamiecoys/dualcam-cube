@@ -287,6 +287,23 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
             jobs.add(path)
         return {"session": path.name, "timer": timer}
 
+    @app.post("/api/live/cancel")
+    def cancel() -> dict:
+        """Esc: the solve is cancelled. Its recording is kept, marked invalid and not processed until asked for
+        (Process on it). One the timer never started goes to the trash, as always."""
+        path = rig.stop({"cancelled": True, "invalid": True})
+        if path is None:
+            raise HTTPException(409, "not recording")
+        if path.parent == root:
+            (path / "skipped").touch(exist_ok=True)
+        return {"session": path.name, "kept": path.parent == root}
+
+    @app.post("/api/sessions/{session_id}/next")
+    def process_next(session_id: str) -> dict:
+        """Process this solve next: to the front of the queue (queued there if it was not)."""
+        path = session_dir(root, session_id)
+        return {"session": session_id, "job": jobs.prioritise(path)}
+
     @app.post("/api/sessions/{session_id}/penalty")
     def penalty(session_id: str, p: Penalty) -> dict:
         if p.penalty not in PENALTIES:

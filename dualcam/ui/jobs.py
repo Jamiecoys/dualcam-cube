@@ -36,6 +36,22 @@ class Jobs:
             self._state[session.name] = "queued"
         self._wake.set()
 
+    def prioritise(self, session: Path) -> str:
+        """Process this session next: to the front of the queue (added there when not queued). The one being processed
+        now carries on. Returns its state."""
+        (session / "skipped").unlink(missing_ok=True)
+        with self._lock:
+            state = self._state.get(session.name)
+            if state in ("reading", "decoding"):
+                return state
+            self._dirs[session.name] = session
+            self._skip.discard(session.name)
+            self._queue = deque(s for s in self._queue if s.name != session.name)
+            self._queue.appendleft(session)
+            self._state[session.name] = "queued"
+        self._wake.set()
+        return "queued"
+
     def skip(self, session_id: str) -> str | None:
         """Take a session out of the queue, or stop its processing now. Returns its state before (None: unknown)."""
         with self._lock:

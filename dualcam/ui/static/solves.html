@@ -274,7 +274,7 @@ async function show(id) {
 
 function notReady(id, d) {
   return `<div class="card empty">${d ? (d.scramble_mismatch ? "The cube before the timer started did not match the written scramble (a turn may have been missed or reversed)." : "This solve could not be followed from start to end.") :
-    `Not reconstructed yet. <button id="process">Process this solve</button> <button id="skipProc" hidden>Stop</button>
+    `Not reconstructed yet. <button id="process">Process this solve</button> <button id="processNext" title="Before the other solves waiting">Process next</button> <button id="skipProc" hidden>Stop</button>
      <div class="pbar" id="pbar" hidden><span></span></div>
      <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`;
 }
@@ -282,8 +282,8 @@ async function processButton(id) {
   const pb = $("process");
   if (!pb) return;
   let poll = null;
-  const go = async () => {
-    const r = await fetch(`/api/sessions/${id}/process`, {method: "POST"});
+  const go = async (first = false) => {
+    const r = await fetch(`/api/sessions/${id}/${first === true ? "next" : "process"}`, {method: "POST"});
     if (!r.ok) { $("procNote").textContent = "Processing needs the timer app running: start it with dualcam app."; return; }
     pb.disabled = true; $("pbar").hidden = false;
     $("skipProc").hidden = false;
@@ -302,6 +302,7 @@ async function processButton(id) {
     }, 2500);
   };
   pb.onclick = go;
+  $("processNext").onclick = () => { $("processNext").disabled = true; go(true); };
   const mine = (await (await fetch("/api/sessions")).json()).find(x => x.id === id);
   if (mine && ["queued", "reading", "decoding"].includes(mine.job)) go();
 }

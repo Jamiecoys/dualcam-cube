@@ -263,3 +263,54 @@ def test_a_camera_turned_off_is_not_recorded_and_stays_off(tmp_path):
         assert json.loads((tmp_path.parent / "cameras_off.json").read_text()) == []
     finally:
         rig.close()
+
+
+def test_a_solve_asked_for_next_jumps_the_queue(tmp_path):
+    import threading
+
+    started, release, ran = threading.Event(), threading.Event(), []
+
+    def run(step, s):
+        ran.append(s.name)
+        if s.name == "a":
+            started.set()
+            release.wait(5)
+        return True
+
+    for n in "abcd":
+        (tmp_path / n).mkdir()
+    (tmp_path / "d" / "skipped").touch()
+    jobs = Jobs(run=run)
+    for n in "abc":
+        jobs.add(tmp_path / n)
+    assert started.wait(5)
+    assert jobs.prioritise(tmp_path / "c") == "queued"
+    assert jobs.prioritise(tmp_path / "d") == "queued"  # a skipped one: queued first, no longer skipped
+    assert not (tmp_path / "d" / "skipped").exists()
+    assert jobs.prioritise(tmp_path / "a") == "reading"  # the one running carries on
+    release.set()
+    for _ in range(50):
+        if jobs.state("b") == "done":
+            break
+        time.sleep(0.05)
+    order = list(dict.fromkeys(ran))
+    assert order == ["a", "d", "c", "b"]
+
+
+def test_esc_cancels_the_solve_kept_invalid_and_not_processed(app):
+    client, rig, root, ran = app
+    client.post("/api/live/scramble")
+    time.sleep(0.5)
+    client.post("/api/live/arm")
+    client.post("/api/live/mark", json={"name": "start"})
+    time.sleep(0.4)
+    client.post("/api/live/mark", json={"name": "stop"})
+    r = client.post("/api/live/cancel").json()
+    assert r["kept"]
+    meta = json.loads((root / r["session"] / "session.json").read_text())
+    assert meta["invalid"] and meta["cancelled"] and "stop" in meta["timer"]
+    assert (root / r["session"] / "skipped").exists()
+    time.sleep(0.3)
+    assert not any(n == r["session"] for _, n in ran)  # not queued
+    assert client.post("/api/live/cancel").status_code == 409  # nothing recording
+    assert client.post(f"/api/sessions/{r['session']}/next").json()["job"] == "queued"  # asked for: processed
