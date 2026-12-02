@@ -275,10 +275,26 @@ Changes made by Gemini (reviewed, committed with this note):
 - **Cases page** (`/cases`, `analysis/library.py`): library of all cases with stats from solves and practice;
   trainer: recognition (picture at a random U turn, no arrows, pick the name) and execution (face-turn setup, space
   timer); results in `data/practice.jsonl`.
-- **Replay options**: full colour, animated moves (`experimentalAddMove`), follow camera. Not checked in a browser.
-- **Not done: WCA random-state scrambles**: need a two-phase solver; `uv add kociemba` was blocked by the
-  permission check (needs the user's OK), else write one in numpy.
+- **WCA random-state scrambles** (`cube/scramble.py`, `kociemba` dependency), random moves as fallback.
 
-Other open items: calibrate the iPhone (button); notation sometimes uses B where U was turned (hold tracking off by a
-rotation on some older recordings); app restart doesn't always stop leftover processing (pkill pattern; now also
-matches the worker).
+## Session 2026-12-02 (night): tracking and replay
+
+- **Own algs per case** (cases library, `data/algs.json`), checked on the cube model, used in verdicts.
+- **Real start for mismatched scrambles** (`decode/session.py`): timed solve whose cube was not scrambled as
+  written: followed backwards from solved to the real start (`backward_states`), kept as `start_scramble` (kociemba)
+  for re-analysis and replay. Plus Gemini's one-move scramble recovery when still not followed.
+- **Turn merging**: same-layer turns ≥ 250 ms apart are not merged (Sune's R' | Nb's R'); Gemini's fix re-splits on
+  unsimplified moves when OLL / PLL comes out empty; `lastlayer.pll_in_oll` splits off a PLL alg found whole in OLL.
+- **Wider beam** (×4) as a last retry for a solve not followed (fixed 1 of 4).
+- **Notation frame** (`analysis/frame.py`): cross colour down; per step the cameras' front by default, overruled by
+  B turns after the cross (cost 6) only; L turns are normal (left-hand pairs); back slots stay back slots; wide moves
+  written plainly in cross / F2L; last-layer steps snapped to the cuber's alg (fewest U turns, rotation = 1 U).
+- **Replay** (`analysis/view.py`, solves page): plays the written moves (cross down, wide moves as wide); 3-step
+  colour slider (step only / step + dimmed / full); move-by-move scrubber; follow camera removed.
+- **Triggers** bracketed (sexy, inverse sexy, sledge, hedge, left mirrors), `analysis/triggers.py`.
+- **App**: mark a solve invalid (✕ in side lists, out of all stats); camera Turn off / on (`data/cameras_off.json`).
+- **Tried and dropped**: reading every frame (no gain); Gemini's alg bridge (30 % slower, no gain), lenient scramble
+  fit (passed a 16-sticker mismatch), custom scramble net (user prefers cubing.js 2D).
+
+Open items: 4 solves still not followed (17:51, 20:46, 21:31 at 9 fps, 21:38); 18 of 70 last-layer steps still
+written with a rotation; user stress-tests with one camera (iPhone covered) and wants that robust.
