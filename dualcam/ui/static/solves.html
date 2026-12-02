@@ -69,6 +69,11 @@
   twisty-player { width: 100%; height: 300px; }
   .viewopts { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .viewopts label { cursor: pointer; }
+  .scrub { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .scrub input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .scrub button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+  .scrub select { font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .scrub .slabel { min-width: 74px; text-align: right; font-variant-numeric: tabular-nums; }
   .now { font: 600 20px ui-monospace, "SF Mono", Menlo, monospace; text-align: center; min-height: 30px;
          white-space: nowrap; overflow: hidden; }
   .now .past { color: var(--muted); font-weight: 500; }
@@ -211,6 +216,12 @@ async function show(id) {
           <label title="Every sticker in colour, not only the pieces of the current step"><input type="checkbox" data-opt="full"> Full colour</label>
           <label title="Turn the layers on the 3D cube as the moves play"><input type="checkbox" data-opt="animate"> Animate</label>
         </div>
+        <div class="scrub" title="Move by move: every turn takes the same time, whatever the pace of the solve">
+          <button id="sPlay" title="Play the moves at an even pace">▶</button>
+          <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Scrub through the moves">
+          <select id="sRate" title="Turns per second"><option value="1">1/s</option><option value="2" selected>2/s</option><option value="4">4/s</option><option value="8">8/s</option></select>
+          <span id="sLabel" class="slabel"></span>
+        </div>
       </div>
     </div>
     <div class="timeline" id="tl"></div>
@@ -245,7 +256,7 @@ async function show(id) {
   // the replay in the cuber's view (cross colour on the bottom) when the analysis has it
   P.view = a.view || null;
   $("cube").experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection} ${P.view ? P.view.setup : ""}`;
-  buildTimeline(); buildSteps(); buildCoach(a); wire(); bindViewOpts();
+  buildTimeline(); buildSteps(); buildCoach(a); wire(); bindViewOpts(); bindScrub();
   seekTo(P.t0);
 }
 
@@ -360,7 +371,7 @@ function wire() {
   v0.ontimeupdate = tick;
 }
 window.onkeydown = e => {
-  if (!P || e.target.tagName === "SELECT") return;
+  if (!P || e.target.tagName === "SELECT" || e.target.id === "scrub") return;
   if (e.code === "Space") { e.preventDefault(); toggle(); }
   else if (e.key === "ArrowLeft") { e.preventDefault(); stepMove(-1); }
   else if (e.key === "ArrowRight") { e.preventDefault(); stepMove(1); }
@@ -370,6 +381,7 @@ window.onkeydown = e => {
 };
 function toggle() {
   const v0 = $("v0"), v1 = $("v1");
+  exitScrub();
   if (v0.paused) { if (timeNow() >= P.t1 - 50) seekTo(P.t0); v0.playbackRate = v1.playbackRate = P.speed; v0.play(); v1.play(); }
   else { v0.pause(); v1.pause(); }
 }
@@ -393,6 +405,7 @@ function videoTime(ts, t) {
   return (lo + 0.5) / 30;
 }
 function seekTo(t) {
+  exitScrub();
   $("v0").currentTime = videoTime(P.ts0, t);
   $("v1").currentTime = videoTime(P.ts1, t);
   P.forced = t;  // the video seeks asynchronously: show this time until it has
@@ -427,7 +440,7 @@ function tick() {
     document.querySelectorAll(".step").forEach((el, i) => el.classList.toggle("cur", i === cur));
     document.querySelectorAll(".timeline .seg").forEach((el, i) => el.classList.toggle("cur", i === cur));
   }
-  if (done !== P.shown) {
+  if (!P.scrub && done !== P.shown) {
     P.shown = done;
     const cube = $("cube");
     const step = done === P.shown_prev + 1 && done > 0;  // one move on, playing forwards: animate that move
@@ -470,6 +483,77 @@ function bindViewOpts() {
     };
   });
 }
+// --- move-by-move scrubbing: the 3D cube driven by a slider in turns (each turn the same time), not by the video
+function flatMoves() {
+  const out = [];
+  P.events.forEach((e, k) => viewTokens(k).forEach(tok => out.push({tok, k})));
+  return out;
+}
+function bindScrub() {
+  P.flat = flatMoves();
+  const r = $("scrub");
+  r.max = P.flat.length; r.value = 0;
+  $("sLabel").textContent = `0 / ${P.flat.length}`;
+  r.oninput = () => { stopScrubPlay(); setScrub(+r.value); };
+  $("sPlay").onclick = () => P.scrub && P.scrub.playing ? stopScrubPlay() : playScrub();
+}
+async function setScrub(s) {
+  const cube = $("cube"), n = P.flat.length;
+  if (!P.scrub) {
+    $("v0").pause(); $("v1").pause();
+    P.scrub = {s: 0, playing: false};
+    cube.alg = P.flat.map(m => m.tok).join(" ");
+  }
+  s = Math.max(0, Math.min(n, s));
+  P.scrub.s = s;
+  $("scrub").value = s;
+  const i = Math.min(Math.floor(s), n - 1);
+  try {
+    const idx = await cube.experimentalModel.indexer.get();
+    cube.timestamp = s >= n ? idx.algDuration() : idx.indexToMoveStartTimestamp(i) + (s - i) * idx.moveDuration(i);
+  } catch {
+    cube.alg = P.flat.slice(0, Math.round(s)).map(m => m.tok).join(" ");  // no indexer: whole moves only
+    cube.timestamp = "end";
+  }
+  const done = Math.floor(s + 1e-6);
+  $("sLabel").textContent = `${done} / ${n}${done ? " · " + P.flat[done - 1].tok : ""}`;
+  // the video and the move list follow, at the move being turned
+  const m = P.flat[Math.min(Math.max(done - 1, 0), n - 1)];
+  if (m) {
+    const t = P.events[m.k].t;
+    $("v0").currentTime = videoTime(P.ts0, t); $("v1").currentTime = videoTime(P.ts1, t);
+    document.querySelectorAll(".mv").forEach(el => {
+      const k = +el.dataset.k;
+      el.classList.toggle("done", done && k < m.k); el.classList.toggle("cur", done && k === m.k);
+    });
+  }
+}
+function playScrub() {
+  if (!P.scrub || P.scrub.s >= P.flat.length) setScrub(0);
+  P.scrub.playing = true;
+  $("sPlay").textContent = "⏸";
+  let last = performance.now();
+  const stepf = now => {
+    if (!P.scrub || !P.scrub.playing) return;
+    const next = P.scrub.s + (now - last) / 1000 * +$("sRate").value;
+    last = now;
+    setScrub(next);
+    if (next >= P.flat.length) { stopScrubPlay(); return; }
+    requestAnimationFrame(stepf);
+  };
+  requestAnimationFrame(stepf);
+}
+function stopScrubPlay() {
+  if (P && P.scrub) P.scrub.playing = false;
+  $("sPlay").textContent = "▶";
+}
+function exitScrub() {
+  if (!P || !P.scrub) return;
+  stopScrubPlay();
+  P.scrub = null;
+  P.shown = -2; P.shown_prev = -2;  // the video drives the cube again
+}
+
 // A move as the 3D cube shows it: in the cuber's view (none for a rotation the view absorbs), else as written
 function viewTokens(k) {
   return P.view ? P.view.moves[k] || [] : [P.events[k].token];
