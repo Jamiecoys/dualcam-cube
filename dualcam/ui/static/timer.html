@@ -68,7 +68,7 @@
   button { border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px;
            padding: 5px 11px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
-  twisty-player.net { width: 220px; height: 150px; }
+  img.net { height: 160px; width: auto; }
   .timer { font: 650 108px/1 -apple-system, "SF Pro Display", sans-serif; font-variant-numeric: tabular-nums;
            letter-spacing: -.02em; margin: 18px 0 4px; transition: color .08s; user-select: none; }
   .timer.holding { color: var(--hold); }
@@ -93,7 +93,7 @@
   .overall.ok { background: var(--good-soft); border-color: transparent; }
   .overall.warn { background: var(--warn-soft); border-color: transparent; }
   .overall b { display: block; }
-  body.solving aside, body.solving .scramble-tools, body.solving .opts, body.solving twisty-player.net { opacity: .25; }
+  body.solving aside, body.solving .scramble-tools, body.solving .opts, body.solving img.net { opacity: .25; }
   @media (max-width: 1100px) { main { grid-template-columns: 220px 1fr; } aside.right { grid-column: span 2; border-left: 0;
     border-top: 1px solid var(--line); max-height: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; } }
   @media (max-width: 720px) { main { grid-template-columns: 1fr; } aside { max-height: none; border-right: 0; }
@@ -117,7 +117,7 @@
     <div class="scramble" id="scramble">…</div>
     <div class="scramble-tools"><button id="next" title="New scramble (N)">New scramble</button>
       <span class="badge" id="verify" title="Checked against the cameras before you start">scramble not checked yet</span></div>
-    <twisty-player class="net" id="net" visualization="2D" control-panel="none" background="none"></twisty-player>
+    <img class="net" id="net" alt="The scrambled cube, unfolded around the white face" title="Unfolded around the white face: each side's edge against the white is the edge that touches it">
     <div class="timer" id="timer">0.00</div>
     <div class="under"><span>ao5 <b id="ao5">–</b></span><span>ao12 <b id="ao12">–</b></span></div>
     <div class="hint" id="hint">Scramble the cube in view of the cameras (the badge turns green when it matches), then hold space until the time turns green and let go to start. Recording starts when you press space.</div>
@@ -242,7 +242,7 @@ async function newScramble() {
   verifyHits = {ok: 0, mismatch: 0};
   showVerify("unknown", 0);
   await customElements.whenDefined("twisty-player");
-  $("net").experimentalSetupAlg = r.scramble;
+  $("net").src = `/api/net.svg?alg=${encodeURIComponent(r.scramble)}`;
   $("timer").textContent = "0.00";
   setState("scramble");
 }
