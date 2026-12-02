@@ -129,36 +129,3 @@ def _svg(kind: str, alg: str, size: int, arrows: bool = True) -> str:
         + "".join(parts)
         + "</svg>"
     )
-
-
-def net_svg(alg: str, cell: int = 14) -> str:
-    """The cube after `alg` (white on top, green in front) unfolded around the top face, like opening a box: each side
-    face turned so the edge it shares with the top is drawn against the top (blue above, orange left, red right,
-    green below), and the bottom hanging off the front."""
-    c = Cube.solved().apply(alg).colors().reshape(6, 9)
-    u, r, f, d, lft, b = (face.reshape(3, 3) for face in c)
-    blocks = {
-        (1, 0): np.rot90(b, 2),  # its top edge (against white) turned down
-        (0, 1): np.rot90(lft, -1),  # top edge turned right
-        (1, 1): u,
-        (2, 1): np.rot90(r, 1),  # top edge turned left
-        (1, 2): f,
-        (1, 3): d,  # its top edge is the one against the front
-    }
-    gap = 3
-    size = 3 * cell + gap
-    parts = []
-    for (bx, by), face in blocks.items():
-        for i in range(3):
-            for j in range(3):
-                x, y = bx * size + j * cell, by * size + i * cell
-                parts.append(
-                    f'<rect x="{x}" y="{y}" width="{cell - 1}" height="{cell - 1}" rx="2" '
-                    f'fill="{PALETTE[int(face[i, j])]}" stroke="#222" stroke-width="0.6"/>'
-                )
-    w, h = 3 * size - gap, 4 * size - gap
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
-        + "".join(parts)
-        + "</svg>"
-    )

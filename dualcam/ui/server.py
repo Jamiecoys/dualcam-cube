@@ -160,20 +160,6 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
             raise HTTPException(404, "no such case")
         return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
 
-    @app.get("/api/net.svg")
-    def net_picture(alg: str = "") -> Response:
-        """The scrambled cube unfolded around the top face (each side's top edge against it)."""
-        from dualcam.analysis.diagrams import net_svg
-        from dualcam.cube.notation import NotationError
-
-        if len(alg) > 400:
-            raise HTTPException(400, "alg too long")
-        try:
-            svg = net_svg(alg)
-        except (NotationError, ValueError) as e:
-            raise HTTPException(400, f"not an alg: {e}") from e
-        return Response(svg, media_type="image/svg+xml")
-
     @app.get("/api/analysis")
     def analysis() -> dict:
         from dualcam.analysis.trends import solve_rows, summary

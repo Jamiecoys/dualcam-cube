@@ -43,10 +43,3 @@ def test_svg_and_route(tmp_path):
     r = client.get("/api/case/pll/Aa.svg")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and "marker" in r.text
     assert client.get("/api/case/pll/nope.svg").status_code == 404
-
-
-def test_net_route(tmp_path):
-    client = TestClient(create_app(tmp_path))
-    r = client.get("/api/net.svg", params={"alg": "R U F'"})
-    assert r.status_code == 200 and r.text.count("<rect") == 54
-    assert client.get("/api/net.svg", params={"alg": "Q"}).status_code == 400
