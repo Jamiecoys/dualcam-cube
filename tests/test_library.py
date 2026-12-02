@@ -120,3 +120,12 @@ def test_an_added_alg_counts_as_the_cubers(tmp_path):
     assert c.post("/api/algs", json={"kind": "PLL", "case": "Ja", "alg": JA_LEFT}).json()["reanalysed"] == 0
     assert c.post("/api/algs", json={"kind": "PLL", "case": "Jb", "alg": JA_LEFT}).status_code == 400
     assert next(x for x in c.get("/api/cases").json()["PLL"] if x["case"] == "Ja")["extra_algs"] == [JA_LEFT]
+
+
+def test_algs_typed_without_spaces(tmp_path):
+    from dualcam.analysis.library import add_alg, user_algs
+
+    root = tmp_path / "sessions"
+    root.mkdir()
+    add_alg(root, "OLL", "Solved Cross 2 (Anti-Sune)", "L'U'LU'L'U2L")
+    assert user_algs(root)["OLL"]["Solved Cross 2 (Anti-Sune)"] == ["L' U' L U' L' U2 L"]

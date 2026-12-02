@@ -4,6 +4,7 @@ up, recognition and execution times, 2-look, whether the alg was done cleanly) a
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -113,6 +114,20 @@ def solves_case(kind: str, case: str, alg: str) -> bool:
     return any(bool((colours[p][:9] == colours[p][4]).all()) for p in perms)
 
 
+_MOVE = re.compile(r"(?:[RLUDFB]w|[RLUDFBMESxyzrludfb])\d*'?")
+
+
+def _spaced(alg: str) -> str:
+    """An alg typed with or without spaces (L'U'LU'L'U2L), brackets and curly apostrophes, as spaced moves. Text
+    that is not all moves is left as it is, for the parser to name the bad part."""
+    text = alg.replace("’", "'").replace("‘", "'").replace("(", " ").replace(")", " ")
+    words = []
+    for w in text.split():
+        moves = _MOVE.findall(w)
+        words.extend(moves if "".join(moves) == w else [w])
+    return " ".join(words)
+
+
 def add_alg(root: Path, kind: str, case: str, alg: str) -> dict[str, dict[str, list[str]]]:
     """Add one of the cuber's own algs for a case, after checking it parses and solves that case."""
     from dualcam.cube.notation import NotationError, format_alg, parse_alg
@@ -121,7 +136,7 @@ def add_alg(root: Path, kind: str, case: str, alg: str) -> dict[str, dict[str, l
     algs = OLL_ALGS if kind == "OLL" else PLL_ALGS if kind == "PLL" else None
     if algs is None or case not in algs:
         raise ValueError("unknown case")
-    text = " ".join(alg.replace("’", "'").replace("(", " ").replace(")", " ").split())
+    text = _spaced(alg)
     if not text or len(text) > 200:
         raise ValueError("write the alg in moves, e.g. R U R' U'")
     try:
