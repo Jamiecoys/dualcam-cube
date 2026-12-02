@@ -94,7 +94,7 @@ class Rig:
         for c in self.cams:
             c.attach(self.prerolls[c.cam_id])
         self._reopen = reopen
-        self._last_try: dict[int, float] = {}
+        self._last_try: dict[int, float] = {c.cam_id: time.monotonic() for c in self.cams}  # each just opened
         self.reconnects: dict[int, str] = {}  # what the last reconnect of each camera did
         self.off: dict[int, str] = {}  # cameras the cuber turned off, by id: closed, not recorded, not reopened
 
@@ -293,6 +293,13 @@ class Rig:
         result = self.reconnect(cam_id)
         return result if result.startswith("reopened") else f"{result} (it will be tried again)"
 
+    def _free(self) -> bool:
+        """No camera-list change under way (a reopen can take seconds)."""
+        if not self._cams_lock.acquire(blocking=False):
+            return False
+        self._cams_lock.release()
+        return True
+
     def tick(self) -> None:
         """Called from the app's status polling: stop a recording left running too long, and reopen a camera that
         has sent nothing for 5 s (at most every 10 s, never while recording)."""
@@ -304,8 +311,11 @@ class Rig:
         if take is None and self._reopen is not None:
             stale = [c.cam_id for c in self.cams if self.silent_s(c) > 5] + list(self.missing)
             for cam_id in stale:
-                if time.monotonic() - self._last_try.get(cam_id, 0) > 10:
-                    self.reconnect(cam_id)
+                # a camera just opened gets time to send its first picture (Camo can take seconds); the reopen runs
+                # on its own thread so the status polling that called this keeps answering
+                if time.monotonic() - self._last_try.get(cam_id, 0) > 15 and self._free():
+                    self._last_try[cam_id] = time.monotonic()
+                    threading.Thread(target=self.reconnect, args=(cam_id,), daemon=True).start()
 
     def close(self) -> None:
         self.stop()

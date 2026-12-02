@@ -32,6 +32,56 @@ def open_opencv(index: int, width: int, height: int, fps: int) -> FrameSource:
     return cap
 
 
+def _first_picture(cap: FrameSource, wait_s: float) -> np.ndarray | None:
+    """The first frame that is not black within `wait_s` (None: nothing, or only black). A camera listed but not
+    streaming (an iPhone whose camera Camo has taken) blocks in read(): the reads run on a thread left behind."""
+    got: list[np.ndarray] = []
+    done = threading.Event()
+
+    def run() -> None:
+        end = time.monotonic() + wait_s
+        while time.monotonic() < end and not done.is_set():
+            ok, image = cap.read()
+            if ok and image is not None and float(image.mean()) > 8:
+                got.append(image)
+                break
+        done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    done.wait(wait_s)
+    done.set()
+    return got[0] if got else None
+
+
+def same_view(a: np.ndarray, b: np.ndarray) -> bool:
+    """Two frames from the same camera (opened twice under two numbers), by how alike they look."""
+    import cv2
+
+    g = [cv2.resize(cv2.cvtColor(x, cv2.COLOR_BGR2GRAY), (160, 90)).astype(float).ravel() for x in (a, b)]
+    if g[0].std() < 1 or g[1].std() < 1:
+        return False
+    return float(np.corrcoef(g[0], g[1])[0, 1]) > 0.85
+
+
+def open_checked(
+    first: int, others: list[np.ndarray], width: int, height: int, fps: int, wait_s: float = 10.0, count: int = 4
+) -> tuple[int, FrameSource, np.ndarray]:
+    """Open the camera macOS numbers `first`, checked: it must send a picture (not black) that is not one of `others`
+    (the cameras already open). The numbers shift as an iPhone's Continuity camera comes and goes from the list, so
+    when that one fails the other numbers are tried. Returns (its number, the camera, its first picture)."""
+    for index in [first] + [i for i in range(count) if i != first]:
+        try:
+            cap = open_opencv(index, width, height, fps)
+        except RuntimeError:
+            continue
+        picture = _first_picture(cap, wait_s)
+        if picture is not None and not any(same_view(picture, o) for o in others):
+            return index, cap, picture
+        if picture is not None:  # a working camera, the wrong one: let it go (a stuck one is left alone)
+            cap.release()
+    raise RuntimeError(f"no camera sent a picture (tried camera {first} and the others)")
+
+
 def now_ns() -> int:
     return time.monotonic_ns()
 

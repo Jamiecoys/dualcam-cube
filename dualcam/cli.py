@@ -301,7 +301,7 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
     import uvicorn
 
-    from dualcam.capture.camera import open_opencv
+    from dualcam.capture.camera import open_checked
     from dualcam.capture.devices import resolve, system_cameras
     from dualcam.capture.rig import Rig
     from dualcam.ui.jobs import Jobs
@@ -309,6 +309,14 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
     cams = system_cameras()
     sources = []
+    pictures: list = []  # the first picture of each camera opened at start: the next must not be the same one
+    actual: list[int] = []
+
+    def checked(index: int):
+        got, source, picture = open_checked(index, pictures, args.width, args.height, args.fps)
+        pictures.append(picture)
+        actual.append(got)
+        return source
 
     def first(spec: str, found) -> int:
         """A camera given as alternatives in order ("camo,iphone": Camo over USB, else the iPhone over Continuity)."""
@@ -324,7 +332,7 @@ def _cmd_app(args: argparse.Namespace) -> int:
         try:
             index = first(spec, cams)
             name = cams[index].name if index < len(cams) else f"camera {index}"
-            sources.append((name, index, lambda i=index: open_opencv(i, args.width, args.height, args.fps)))
+            sources.append((name, index, lambda i=index: checked(i)))
         except ValueError as e:  # not listed now (an iPhone asleep): kept in its place, the app retries it
             print(f"warning: {e}", file=sys.stderr)
 
@@ -345,9 +353,14 @@ def _cmd_app(args: argparse.Namespace) -> int:
                 index = None
         if index is None:
             raise RuntimeError("macOS does not list it: keep the phone near the Mac, Wi-Fi and Bluetooth on")
-        return index, open_opencv(index, args.width, args.height, args.fps), found[index].name
+        # the other cameras' pictures: the number may point at one of them, or at a listed camera sending nothing
+        others = [f for c in rig.cams if c.name != name and (f := rig.latest(c.cam_id)) is not None]
+        got, source, _ = open_checked(index, others, args.width, args.height, args.fps)
+        return got, source, found[index].name
 
     rig = Rig(sources, args.root, args.fps, (args.width, args.height), reopen=reopen)
+    if len(actual) == len(rig.indices):
+        rig.indices = actual  # the numbers the cameras really opened at
     for e in rig.errors:
         print(f"warning: {e}", file=sys.stderr)
     url = f"http://127.0.0.1:{args.port}/"
