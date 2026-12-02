@@ -313,6 +313,16 @@ def decode_session(
                 if (alone.solved, alone.agreement) > (res.solved, res.agreement):
                     res = alone
                     result["solve_cameras"] = [c]
+        # Still not followed: once more with a beam four times as wide (the right state may have fallen out of it
+        # before a hard stretch; this followed 1 of 4 broken solves, 2026-12-02)
+        if name == "solve" and not res.solved:
+            from dataclasses import replace as _replace
+
+            wide = decode(a, b, part_readings, _replace(o, beam=o.beam * 4))
+            progress(f"  solve with a wider beam: followed {wide.solved}, agreement {wide.agreement:.2f}")
+            if (wide.solved, wide.agreement) > (res.solved, res.agreement):
+                res = wide
+                result["wide_beam"] = True
         done_before += size
         part = _part(name, res, lo, hi, expected)
         found[i] = asdict(part)
