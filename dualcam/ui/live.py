@@ -124,6 +124,17 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         save_off()
         return {"camera": cam_id, "result": result}
 
+    @app.post("/api/live/open-camo")
+    def open_camo() -> dict:
+        """Start Camo Studio on the Mac (it feeds the iPhone's picture to the Camo camera); the app picks the camera up
+        once the phone is connected in it. Already running: brought to the front."""
+        import subprocess
+
+        r = subprocess.run(["open", "-a", "Camo Studio"], capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            raise HTTPException(404, "Camo Studio is not installed (brew install --cask camo-studio)")
+        return {"result": "Camo Studio opened: open Camo on the iPhone too"}
+
     @app.post("/api/live/cameras/{cam_id}/reconnect")
     def reconnect(cam_id: int) -> dict:
         """Close the camera and open it again by name (wakes an iPhone's Continuity Camera that dropped). When this

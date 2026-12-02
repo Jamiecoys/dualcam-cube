@@ -430,6 +430,12 @@ async function cameraPower(id, what, btn) {
   if (!r.ok) { btn.disabled = false; btn.textContent = what === "off" ? "Turn off" : "Turn on"; toast((await r.json()).detail || "Could not do that now."); return; }
   location.reload();  // the camera cards are drawn again
 }
+// The iPhone's picture comes through Camo Studio on the Mac: a button to start it on the Camo camera's card
+const camoBtn = name => /camo/i.test(name) ? `<button class="small" data-camo="1" title="Start Camo Studio on the Mac">Open Camo</button> ` : "";
+async function openCamo() {
+  const r = await fetch("/api/live/open-camo", {method: "POST"});
+  toast(r.ok ? (await r.json()).result : ((await r.json()).detail || "Could not open Camo Studio."));
+}
 async function reconnect(id, missing) {
   const card = $(missing ? `miss${id}` : `cam${id}`);
   card.querySelector(".recon").textContent = "Reconnecting… (an iPhone can take a few seconds to wake)";
@@ -477,19 +483,20 @@ async function init() {
   } else {
     const s = await r.json();
     $("cams").innerHTML = s.cameras.map(c => `<div class="cam" id="cam${c.id}"><div class="top"><b>${esc(c.name)}</b>
-      <span><span class="pill">…</span> <button class="small" data-reconnect="${c.id}" title="Close this camera and open it again">Reconnect</button>
+      <span><span class="pill">…</span> ${camoBtn(c.name)}<button class="small" data-reconnect="${c.id}" title="Close this camera and open it again">Reconnect</button>
         <button class="small" data-off="${c.id}" title="Turn this camera off: solves are recorded with the other camera">Turn off</button></span></div>
       <img data-cam="${c.id}" alt="${esc(c.name)} preview"><div class="detail"></div><div class="note recon"></div></div>`).join("")
       + (s.missing || []).map(m => `<div class="cam" id="miss${m.id}"><div class="top"><b>${esc(m.name)}: not connected</b>
-          <button class="small" data-reconnect="${m.id}" data-missing="1">Reconnect</button></div>
+          <span>${camoBtn(m.name)}<button class="small" data-reconnect="${m.id}" data-missing="1">Reconnect</button></span></div>
         <ul><li>Keep the iPhone near the Mac, locked, with Wi-Fi and Bluetooth on, signed in to the same Apple Account.</li>
           <li>Mount it so it is still, rear camera towards the cube.</li></ul><div class="note recon">${esc(m.reconnect || "")}</div></div>`).join("")
       + (s.off || []).map(o => `<div class="cam off" id="off${o.id}"><div class="top"><b>${esc(o.name)}: off</b>
-          <button class="small" data-on="${o.id}" title="Open this camera again">Turn on</button></div>
+          <span>${camoBtn(o.name)}<button class="small" data-on="${o.id}" title="Open this camera again">Turn on</button></span></div>
         <div class="note">Not recorded while off.</div></div>`).join("");
     document.querySelectorAll("[data-off]").forEach(b => b.onclick = () => cameraPower(+b.dataset.off, "off", b));
     document.querySelectorAll("[data-on]").forEach(b => b.onclick = () => cameraPower(+b.dataset.on, "on", b));
     document.querySelectorAll("[data-reconnect]").forEach(b => b.onclick = () => reconnect(+b.dataset.reconnect, !!b.dataset.missing));
+    document.querySelectorAll("[data-camo]").forEach(b => b.onclick = openCamo);
     document.querySelectorAll("img[data-cam]").forEach(previewLoop);
     newScramble();
     setInterval(check, 2500);
