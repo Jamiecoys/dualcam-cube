@@ -80,6 +80,10 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
             models["reader"] = OnnxReader(models_dir, "auto", threads=2)
         return models["detector"], models["reader"]
 
+    from dualcam.ui.practice_watch import add_practice_routes
+
+    add_practice_routes(app, rig, root, _models, check_lock)
+
     @app.get("/api/live/status")
     def status() -> dict:
         from dualcam.capture import calibration

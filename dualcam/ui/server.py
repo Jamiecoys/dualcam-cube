@@ -151,6 +151,15 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
 
+    @app.get("/api/practice/clip/{name}")
+    def practice_clip(name: str) -> FileResponse:
+        from dualcam.analysis.library import clip_path
+
+        path = clip_path(root, name)
+        if path is None:
+            raise HTTPException(404, "no such clip")
+        return FileResponse(path, media_type="video/mp4")
+
     @app.get("/api/case/{kind}/{name}.svg")
     def case_picture(kind: str, name: str, size: int = 120, arrows: bool = True) -> Response:
         from dualcam.analysis.diagrams import case_svg

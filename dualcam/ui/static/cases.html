@@ -66,6 +66,13 @@
   th { color: var(--muted); font-weight: 500; }
   td.n, th.n { text-align: right; }
   .empty { color: var(--muted); padding: 30px; text-align: center; }
+  .say { font-size: 16px; text-align: center; min-height: 1.5em; }
+  .say .good { color: var(--ok); font-weight: 600; } .say .bad { color: var(--bad); font-weight: 600; }
+  .stage { border-radius: 10px; }
+  .stage.flash-ok { animation: flashOk .5s ease-out; } .stage.flash-bad { animation: flashBad .6s ease-out; }
+  @keyframes flashOk { from { background: var(--ok-soft); } to { background: transparent; } }
+  @keyframes flashBad { from { background: var(--bad-soft); } to { background: transparent; } }
+  td.miss { color: var(--bad); } td.hit { color: var(--ok); }
 </style>
 </head>
 <body>
@@ -83,7 +90,8 @@ const store = {
   set(k, v) { try { localStorage.setItem("cases." + k, JSON.stringify(v)); } catch {} },
 };
 const S = { tab: store.get("tab", "library"), kind: store.get("kind", "PLL"), sort: store.get("sort", "slowest"),
-            picked: new Set(store.get("picked", [])), mode: store.get("mode", "recognition"), pool: store.get("pool", "mine"), lib: null };
+            picked: new Set(store.get("picked", [])), mode: store.get("mode", "recognition"), pool: store.get("pool", "mine"),
+            cam: store.get("cam", true), lib: null };
 const pickKey = (kind, name) => kind + ":" + name;
 
 async function load() {
@@ -170,7 +178,8 @@ function caseCard(c) {
 }
 
 // --- practice ---
-const D = { on: false, case: null, shown: 0, results: [], timer: null, phase: "idle", downAt: 0, startAt: 0 };
+const D = { on: false, case: null, shown: 0, results: [], timer: null, phase: "idle", downAt: 0, startAt: 0,
+            gen: 0, watching: false, poll: null, keysOnly: false, helped: false, auf: "", camState: null, camWhy: "" };
 // "My costliest": the cases losing you the most time per solve (up to 8), the worst coming up the most often
 const worst = () => S.lib[S.kind].filter(c => c.drill_ms >= 10).sort((a, b) => b.drill_ms - a.drill_ms).slice(0, 8);
 function pool() {
@@ -180,10 +189,12 @@ function pool() {
   return picked.length ? picked : all;
 }
 function renderPractice() {
+  stopDrill();
   const p = pool(), picked = p.length !== S.lib[S.kind].length;
   $("m").innerHTML = `
     <div class="bar">${kindBar()}
       <div class="seg" id="mode">${[["recognition", "Recognition"], ["execution", "Execution"]].map(([m, t]) => `<button data-m="${m}" class="${S.mode === m ? "on" : ""}">${t}</button>`).join("")}</div>
+      ${S.mode === "execution" ? `<div class="seg" id="camSeg" title="Camera: the Mac's camera times the case (recognition and execution apart) and keeps a clip">${[[true, "Camera"], [false, "Spacebar"]].map(([v, t]) => `<button data-c="${v}" class="${S.cam === v ? "on" : ""}">${t}</button>`).join("")}</div>` : ""}
       <div class="seg" id="poolSeg">${[["mine", "Ticked / all"], ["worst", "My costliest"]].map(([v, t]) => `<button data-p="${v}" class="${(S.pool || "mine") === v ? "on" : ""}">${t}</button>`).join("")}</div>
       <span class="note">${S.pool === "worst" ? (worst().length ? `your ${p.length} costliest ${S.kind} cases, the worst most often: ${worst().map(c => esc(c.case)).join(", ")}` : `no ${S.kind} case seen twice yet: all cases`)
         : picked ? `${p.length} ticked ${S.kind} cases` : `all ${p.length} ${S.kind} cases (tick cases in the Library to narrow)`}</span>
@@ -193,12 +204,23 @@ function renderPractice() {
   bindKind(renderPractice);
   $("poolSeg").onclick = e => { if (e.target.dataset.p) { S.pool = e.target.dataset.p; store.set("pool", S.pool); renderPractice(); } };
   $("mode").onclick = e => { if (e.target.dataset.m) { S.mode = e.target.dataset.m; store.set("mode", S.mode); renderPractice(); } };
+  if ($("camSeg")) $("camSeg").onclick = e => {
+    if (!e.target.dataset.c) return;
+    S.cam = e.target.dataset.c === "true"; store.set("cam", S.cam); D.keysOnly = false;
+    document.querySelectorAll("#camSeg button").forEach(b => b.classList.toggle("on", b.dataset.c === String(S.cam)));
+    stopDrill(); next();
+  };
   D.results = [];
   next();
 }
 function pickCase() {
   const p = pool();
   if (p.length === 1) return p[0];
+  // a case missed, or done with the alg shown, on its last try this session comes back soon (a third of the picks)
+  const last = {};
+  for (const r of D.results) if (r.mode === "execution") last[r.case] = r;
+  const again = Object.values(last).filter(r => (!r.ok || r.helped) && r.case !== D.case && p.includes(r.case)).map(r => r.case);
+  if (again.length && Math.random() < 1 / 3) return again[Math.floor(Math.random() * again.length)];
   if (S.pool === "worst" && worst().length > 1) {  // weighted by the time each costs
     const w = worst().filter(c => c.case !== D.case), sum = w.reduce((a, c) => a + c.drill_ms, 0);
     let r = Math.random() * sum;
@@ -226,8 +248,14 @@ function summary() {
     const mean = ok.length ? ok.reduce((s, r) => s + r.ms, 0) / ok.length : null;
     return {c, n: rs.length, ok: ok.length, mean};
   }).sort((a, b) => (b.mean ?? 0) - (a.mean ?? 0));
+  const tries = D.results.filter(r => r.mode === "execution").slice(-12).reverse();
   $("summary").innerHTML = `<table><tr><th>Case</th><th class="n">Tries</th><th class="n">${S.mode === "recognition" ? "Named right" : "Done"}</th><th class="n">Mean</th></tr>
-    ${rows.map(r => `<tr><td>${esc(r.c)}</td><td class="n">${r.n}</td><td class="n">${r.ok}</td><td class="n">${fmt(r.mean)}</td></tr>`).join("")}</table>`;
+    ${rows.map(r => `<tr><td>${esc(r.c)}</td><td class="n">${r.n}</td><td class="n">${r.ok}</td><td class="n">${fmt(r.mean)}</td></tr>`).join("")}</table>
+    ${tries.length ? `<h3 style="margin:14px 0 6px;font-size:13px">Last tries</h3><table><tr><th>Case</th><th></th><th class="n">Look</th><th class="n">Alg</th><th>Notes</th><th></th></tr>
+    ${tries.map(r => `<tr><td>${esc(r.case)}</td><td class="${r.ok ? "hit" : "miss"}">${r.ok ? "✓" : "✗"}</td>
+      <td class="n">${fmt(r.rec_ms)}</td><td class="n">${fmt(r.exec_ms ?? r.ms)}</td>
+      <td class="note">${[r.camera ? "camera" : "spacebar", r.helped ? "alg shown" : "", r.manual ? "stopped by hand" : "", r.reason || ""].filter(Boolean).map(esc).join(" · ")}</td>
+      <td>${r.clip ? `<a href="/api/practice/clip/${encodeURIComponent(r.clip)}" target="_blank" title="The clip of this try">▶</a>` : ""}</td></tr>`).join("")}</table>` : ""}`;
 }
 
 // Recognition: the case's picture at a random angle (any U turn), pick its name; timed from showing to answering
@@ -258,20 +286,147 @@ function showRecognition() {
   D.key = e => { const k = +e.key; if (k >= 1 && k <= 6) answer(document.querySelectorAll(".choices button")[k - 1]); };
 }
 
-// Execution: set the case up on the cube, then hold space, let go to start, space to stop
-async function showExecution() {
-  const auf = ["", "U", "U2", "U'"][Math.floor(Math.random() * 4)];
-  const r = await (await fetch(`/api/practice/setup?kind=${S.kind}&case=${encodeURIComponent(D.case)}&auf=${encodeURIComponent(auf)}`)).json();
-  const entry = S.lib[S.kind].find(c => c.case === D.case);
-  const alg = [entry.alg, ...entry.extra_algs].join("  ·  ");
-  $("stage").innerHTML = `<div class="note">Hold the cube <b>yellow top, green front</b> (solved), then do:</div>
-    <div class="setup">${esc(r.setup)}</div>
-    <img src="${img(S.kind, D.case, 140)}" style="width:140px;height:140px" alt="">
-    <div><b>${esc(D.case)}</b> · <span class="alg">${esc(alg)}</span></div>
-    <div class="clock" id="clock">0.00</div>
-    <div class="note">Hold space until the time turns green, let go and do the alg, press space to stop · <a href="#" id="skip">another case</a></div>`;
-  D.phase = "idle";
+// Execution: set the case up on the cube, then either the camera times it (it sees the case set up: recognition
+// starts; the first turn: execution starts; the case done: stop) or the spacebar does (hold, let go, space to stop).
+// The alg is hidden until asked for (H): that attempt is marked helped.
+let actx = null;
+function beep(freq = 880, ms = 90) {
+  try {
+    actx ||= new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; g.gain.value = 0.08; o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + ms / 1000);
+  } catch {}
+}
+function flash(cls) {
+  const st = $("stage");
+  if (!st) return;
+  st.classList.remove("flash-ok", "flash-bad"); void st.offsetWidth; st.classList.add(cls);
+}
+async function showExecution(retry = false) {
+  const gen = ++D.gen;
+  D.watching = false; clearTimeout(D.poll); clearTimeout(D.timer);
+  if (!retry || !D.auf) D.auf = ["", "U", "U2", "U'"][Math.floor(Math.random() * 4)];
+  const r = await (await fetch(`/api/practice/setup?kind=${S.kind}&case=${encodeURIComponent(D.case)}&auf=${encodeURIComponent(D.auf)}`)).json();
+  if (gen !== D.gen) return;
+  D.helped = false; D.phase = "idle"; D.camSeen = null;
+  const useCam = S.cam && !D.keysOnly && await startWatch(gen);
+  if (gen !== D.gen) return;
+  const reveal = `<div id="algline"><a href="#" id="reveal">show alg (H)</a></div>`;
+  const another = `<a href="#" id="skip">another case</a>`;
+  if (useCam) {
+    D.phase = "camera";
+    $("stage").innerHTML = `<div class="note">Hold the cube <b>yellow top, green front</b>, facing the laptop${retry ? " (solve it first)" : ""}, then do:</div>
+      <div class="setup">${esc(r.setup)}</div>
+      <div class="clock" id="clock">–</div>
+      <div id="camsay" class="say">Starting the camera…</div>
+      ${reveal}
+      <div class="note">The camera starts the clock when it sees the case and stops it when it is done · Space if it misses the finish · ${another}</div>`;
+  } else {
+    const why = S.cam ? `<div class="note">Camera off: ${esc(D.keysOnly ? "spacebar chosen for now" : D.camWhy || "not available")} · spacebar timer</div>` : "";
+    $("stage").innerHTML = `${why}<div class="note">Hold the cube <b>yellow top, green front</b> (solved), then do:</div>
+      <div class="setup">${esc(r.setup)}</div>
+      <img src="${img(S.kind, D.case, 140)}" style="width:140px;height:140px" alt="">
+      ${reveal}
+      <div class="clock" id="clock">0.00</div>
+      <div class="note">Hold space until the time turns green, let go and do the alg, press space to stop · ${another}</div>`;
+  }
+  $("reveal").onclick = e => { e.preventDefault(); revealAlg(); };
   $("skip").onclick = e => { e.preventDefault(); next(); };
+}
+function revealAlg() {
+  const line = $("algline");
+  if (!line || D.helped) return;
+  const entry = S.lib[S.kind].find(c => c.case === D.case);
+  D.helped = true;
+  line.innerHTML = `<b>${esc(D.case)}</b> · <span class="alg">${esc([entry.alg, ...entry.extra_algs].join("  ·  "))}</span>`;
+}
+async function startWatch(gen) {
+  try {
+    const r = await fetch("/api/live/practice/start", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({kind: S.kind, case: D.case, auf: D.auf})});
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      D.camWhy = j.detail === "Not Found" ? "the app runs without cameras" : j.detail || "camera not available";
+      return false;
+    }
+  } catch { D.camWhy = "camera not available"; return false; }
+  if (gen !== D.gen) return false;
+  D.watching = true; D.watchCase = S.kind + ":" + D.case;
+  D.poll = setTimeout(() => pollWatch(gen), 150);
+  return true;
+}
+function stopWatch() {
+  if (!D.watching) return;
+  D.watching = false; clearTimeout(D.poll);
+  fetch("/api/live/practice/stop", {method: "POST"}).catch(() => {});
+}
+async function pollWatch(gen) {
+  if (!D.watching || gen !== D.gen) return;
+  let st = null;
+  try { st = await (await fetch("/api/live/practice/state")).json(); } catch {}
+  if (!D.watching || gen !== D.gen) return;
+  if (st && st.case === D.case && st.kind === S.kind) camShow(st);
+  else if (st && st.state === "idle") camShow({state: "stopped", reason: "the camera watch ended"});
+  if (D.watching) D.poll = setTimeout(() => pollWatch(gen), 200);
+}
+function camClock() {
+  const clock = $("clock");
+  if (!clock || !["ready", "executing"].includes(D.camState)) return;
+  const now = performance.now(), look = D.t1Local ? D.t1Local - D.t0Local : now - D.t0Local;
+  clock.textContent = ((now - D.t0Local) / 1000).toFixed(2);
+  $("camsay").innerHTML = D.camState === "ready" ? "Go! · recognising…" : `look ${(look / 1000).toFixed(2)} s · executing…`;
+  requestAnimationFrame(camClock);
+}
+function camShow(st) {
+  const say = $("camsay"), clock = $("clock");
+  if (!say || !clock) return;
+  const was = D.camState;
+  D.camState = st.state;
+  if (st.since_t0_ms != null) D.t0Local = performance.now() - st.since_t0_ms;
+  D.t1Local = st.since_t1_ms != null ? performance.now() - st.since_t1_ms : null;
+  if (st.state === "starting") { say.textContent = "Starting the camera…"; return; }
+  if (st.state === "waiting") {
+    const s = st.seen;
+    say.textContent = !s || s.label === "unclear" ? `Do the set-up · ${st.camera} can't read the cube yet: yellow top, towards the laptop`
+      : `Do the set-up · ${st.camera} sees the cube`;
+    return;
+  }
+  if (st.state === "ready" || st.state === "executing") {
+    if (was !== "ready" && was !== "executing") { beep(880); flash("flash-ok"); clock.className = "clock ready"; camClock(); }
+    if (st.state === "executing") clock.className = "clock";
+    return;
+  }
+  D.watching = false; clearTimeout(D.poll);
+  if (st.state === "done") {
+    const rec = st.rec_ms, exe = st.exec_ms;
+    clock.className = "clock"; clock.textContent = ((rec + exe) / 1000).toFixed(2);
+    say.innerHTML = `<span class="good">✓ ${esc(S.kind)} done in ${fmt(exe)}</span> (look ${fmt(rec)}) · ${esc(D.case)}${st.sure ? "" : " · the camera could not tell every side"}`;
+    beep(1320, 120); flash("flash-ok");
+    save({mode: "execution", ms: Math.max(exe, 1), ok: true, rec_ms: rec, exec_ms: exe, helped: D.helped, camera: true, clip: st.clip});
+    D.timer = setTimeout(next, 1500);
+  } else if (st.state === "miss") {
+    clock.className = "clock hold";
+    say.innerHTML = `<span class="bad">✗ ${esc(st.reason || "not done")}</span> · ${esc(D.case)} · <a href="#" id="retry">retry (R)</a> · <a href="#" id="nextc">next (N)</a>`;
+    beep(330, 200); flash("flash-bad");
+    save({mode: "execution", ms: Math.max(st.exec_ms ?? 1, 1), ok: false, rec_ms: st.rec_ms, exec_ms: st.exec_ms, helped: D.helped, camera: true, clip: st.clip, reason: st.reason});
+    D.phase = "missed";
+    $("retry").onclick = e => { e.preventDefault(); showExecution(true); };
+    $("nextc").onclick = e => { e.preventDefault(); next(); };
+  } else {
+    say.innerHTML = `Camera stopped: ${esc(st.reason || "")} · <a href="#" id="again">try again</a> · <a href="#" id="keys">use the spacebar</a>`;
+    $("again").onclick = e => { e.preventDefault(); showExecution(true); };
+    $("keys").onclick = e => { e.preventDefault(); D.keysOnly = true; showExecution(true); };
+  }
+}
+function manualDone() {  // Space while the camera times: it missed the finish
+  if (D.camState !== "executing" || !D.t1Local) return;
+  const exe = performance.now() - D.t1Local, rec = D.t1Local - D.t0Local;
+  stopWatch(); D.camState = "done";
+  $("clock").textContent = ((rec + exe) / 1000).toFixed(2);
+  $("camsay").innerHTML = `<span class="good">✓ stopped by hand in ${fmt(exe)}</span> (look ${fmt(rec)}) · ${esc(D.case)}`;
+  save({mode: "execution", ms: Math.max(exe, 1), ok: true, rec_ms: rec, exec_ms: exe, helped: D.helped, camera: true, manual: true});
+  D.timer = setTimeout(next, 1500);
 }
 function tick() {
   if (D.phase !== "running") return;
@@ -281,16 +436,24 @@ function tick() {
 document.addEventListener("keydown", e => {
   if (S.tab !== "practice") return;
   if (S.mode === "recognition") { D.key && D.key(e); return; }
+  if (e.target.closest && e.target.closest("input, select, textarea")) return;
+  if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === "h") { revealAlg(); return; }
+    if (D.phase === "missed" && k === "r") { showExecution(true); return; }
+    if (D.phase === "missed" && k === "n") { next(); return; }
+  }
   if (e.code !== "Space") return;
   e.preventDefault();
   if (e.repeat) return;
+  if (D.phase === "camera") { manualDone(); return; }
   const clock = $("clock");
   if (!clock) return;
   if (D.phase === "running") {
     const ms = performance.now() - D.startAt;
     D.phase = "done";
     clock.textContent = (ms / 1000).toFixed(2);
-    save({mode: "execution", ms, ok: true});
+    save({mode: "execution", ms, ok: true, helped: D.helped});
     D.timer = setTimeout(next, 1200);
   } else if (D.phase === "idle") {
     D.phase = "holding"; D.downAt = performance.now(); clock.className = "clock hold";
@@ -304,7 +467,8 @@ document.addEventListener("keyup", e => {
   if (D.phase === "ready") { D.phase = "running"; D.startAt = performance.now(); clock.className = "clock"; tick(); }
   else if (D.phase === "holding") { D.phase = "idle"; clock.className = "clock"; clearTimeout(D.timer); }
 });
-function stopDrill() { clearTimeout(D.timer); D.phase = "idle"; D.key = null; }
+function stopDrill() { clearTimeout(D.timer); D.gen++; stopWatch(); D.phase = "idle"; D.key = null; }
+window.addEventListener("pagehide", () => { if (D.watching) navigator.sendBeacon("/api/live/practice/stop"); });
 load().catch(() => { $("m").innerHTML = `<div class="empty">Could not load the cases.</div>`; });
 </script>
 </body>

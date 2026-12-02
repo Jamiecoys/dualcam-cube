@@ -194,8 +194,44 @@ def setup_for(kind: str, case: str, auf: str = "") -> str | None:
     return format_alg(simplify(f"{turns} {auf}"))
 
 
+# A practice clip's file name: when, which step, the case's name made safe (no path can be named)
+CLIP_NAME = re.compile(r"^\d{8}-\d{6}-(OLL|PLL)-[A-Za-z0-9_]{1,24}\.mp4$")
+
+
+def clip_dir(root: Path) -> Path:
+    """Where the camera-timed practice keeps its clips, next to the sessions."""
+    return root.parent / "practice_clips"
+
+
+def clip_name(stamp: str, kind: str, case: str) -> str:
+    name = f"{stamp}-{kind.upper()}-{re.sub(r'[^A-Za-z0-9]', '_', case)[:24]}.mp4"
+    if not CLIP_NAME.match(name):
+        raise ValueError("not a clip name")
+    return name
+
+
+def clip_path(root: Path, name: str) -> Path | None:
+    """A clip by name, only names of clip_name's form and only inside the clips folder."""
+    if not CLIP_NAME.match(name):
+        return None
+    folder = clip_dir(root).resolve()
+    path = (folder / name).resolve()
+    return path if path.parent == folder and path.is_file() else None
+
+
+def _opt_ms(entry: dict, key: str) -> float | None:
+    v = entry.get(key)
+    if v is None:
+        return None
+    v = float(v)
+    if not 0 <= v < 120_000:
+        raise ValueError(f"{key} out of range")
+    return round(v, 1)
+
+
 def add_practice(root: Path, entry: dict) -> dict:
-    """Validate and append one trainer result."""
+    """Validate and append one trainer result. Execution with the camera also keeps recognition and execution
+    apart (rec_ms, exec_ms), its clip, whether the alg was shown (helped) and why a miss missed."""
     kind = str(entry.get("kind", "")).upper()
     case = str(entry.get("case", ""))
     mode = entry.get("mode")
@@ -208,6 +244,21 @@ def add_practice(root: Path, entry: dict) -> dict:
     row = {"kind": kind, "case": case, "mode": mode, "ms": round(ms, 1), "ok": bool(entry.get("ok", True))}
     if mode == "recognition":
         row["answer"] = str(entry.get("answer", ""))[:80]
+    else:
+        for key in ("rec_ms", "exec_ms"):
+            v = _opt_ms(entry, key)
+            if v is not None:
+                row[key] = v
+        for key in ("helped", "camera", "manual"):
+            if entry.get(key):
+                row[key] = True
+        clip = entry.get("clip")
+        if clip:
+            if not isinstance(clip, str) or not CLIP_NAME.match(clip):
+                raise ValueError("bad clip name")
+            row["clip"] = clip
+        if entry.get("reason"):
+            row["reason"] = str(entry["reason"])[:80]
     import time
 
     row["at"] = round(time.time(), 3)
