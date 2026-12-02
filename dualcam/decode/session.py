@@ -402,6 +402,7 @@ def decode_session(
                 result.get("start_scramble") or scramble,
                 saved,
                 _user_algs(session),
+                meta.get("fronts"),
             )
             if learn:  # a scramble watched in a known hold: keep its camera rotations for timer-only recordings
                 _keep_calibration(session, meta, result["analysis"])
@@ -469,6 +470,7 @@ def reanalyse(session: Path, progress=print) -> dict:
         result.get("start_scramble") or result["scramble"],
         _saved_calibration(session, meta),
         _user_algs(session),
+        meta.get("fronts"),
     )
     progress(f"  solve as written: {result['analysis']['cuber']}")
     return result

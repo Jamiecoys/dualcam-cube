@@ -144,7 +144,9 @@ def analyse(
     scramble: str = "",
     saved: dict[int, np.ndarray] | None = None,
     extra_algs: dict | None = None,
+    fronts: dict[str, int] | None = None,
 ) -> dict:
+    """`fronts`: per step name, the colour the cuber set as their front for it (from the solves page)."""
     raw = face_turns(solve_part["moves"])
     turns = simplify_timed(raw)
     stages = split(start_colours, turns, solve_start_ms=turns[0][1] if turns else None)
@@ -214,13 +216,14 @@ def analyse(
             + [a for v in (extra_algs or {}).get("PLL", {}).values() for a in v],
         }
         setup = f"{hold} {scramble} {inspection}"
-        rw = rewrite(setup, out["events"], stages["stages"], cross_i, mine)
+        rw = rewrite(setup, out["events"], stages["stages"], cross_i, mine, fronts)
         rewritten = check(setup, rw["start"], rw["events"])
         if rewritten:
             inspection = f"{inspection} {rw['start']}".strip()
             out["inspection"] = inspection
             out["events"] = rw["events"]
             out["cuber"] = " ".join(e["token"] for e in rw["events"])
+            out["step_fronts"] = rw["fronts"]
 
         # the replay as the cuber sees it: cross colour on the bottom, their front in front
         out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i, rewritten)

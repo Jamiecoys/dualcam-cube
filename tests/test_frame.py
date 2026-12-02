@@ -17,3 +17,20 @@ def test_a_pll_seen_from_the_back_is_written_as_the_alg():
     written = [e["token"] for e in rw["events"] if e["kind"] != "rotation"]
     assert " ".join(written) == JB
     assert check(setup, rw["start"], rw["events"])
+
+
+def test_the_cubers_front_for_one_step_overrules_the_app_for_that_step_only():
+    # a pair the cameras saw as B turns: the app picks a front; the cuber sets another for that step
+    seen = "U B' U2 B U B' U' B"
+    events = [{"t": float(i), "token": t, "kind": "turn"} for i, t in enumerate(seen.split() + ["R", "U"])]
+    setup = f"z2 {format_alg(invert(seen + ' R U'))}"
+    stages = [{"name": "F2L 3", "end_ms": 7.0}, {"name": "F2L 4", "end_ms": 100.0}]
+    auto = rewrite(setup, events, stages, 0, {})
+    other = next(c for c in (1, 2, 4, 5) if c != auto["fronts"]["F2L 3"])
+    mine = rewrite(setup, events, stages, 0, {}, {"F2L 3": other})
+    assert mine["fronts"]["F2L 3"] == other
+    assert check(setup, mine["start"], mine["events"])
+    # the next step is the app's own pick again, the same physical face as without the override
+    assert mine["fronts"]["F2L 4"] == auto["fronts"]["F2L 4"]
+    # a colour that cannot be a front (the cross colour) is ignored
+    assert rewrite(setup, events, stages, 0, {}, {"F2L 3": 0})["fronts"] == auto["fronts"]

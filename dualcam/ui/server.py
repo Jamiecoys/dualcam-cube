@@ -210,6 +210,38 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
         (path / "session.json").write_text(json.dumps(meta, indent=2))
         return {"session": session_id, "invalid": meta["invalid"]}
 
+    @app.post("/api/sessions/{session_id}/front")
+    def set_front(session_id: str, body: dict) -> dict:
+        """The cuber's own front for one step (the cameras' guess was off): {step, colour} with colour 0-5 (white red
+        green yellow orange blue), or null back to automatic. Applies to that step only; the solve is re-analysed."""
+        from dualcam.decode.session import reanalyse
+
+        path = _session_dir(root, session_id)
+        step, colour = body.get("step"), body.get("colour")
+        if step not in {"cross", "F2L 1", "F2L 2", "F2L 3", "F2L 4", "OLL", "PLL"}:
+            raise HTTPException(400, "no such step")
+        if colour is not None and (not isinstance(colour, int) or isinstance(colour, bool) or not 0 <= colour < 6):
+            raise HTTPException(400, "colour must be 0-5 or null")
+        if jobs is not None and jobs.state(session_id) in ("queued", "reading", "decoding"):
+            raise HTTPException(409, "this solve is still being decoded")
+        if not (path / "moves.json").exists():
+            raise HTTPException(409, "this solve has not been decoded")
+        meta = json.loads((path / "session.json").read_text())
+        fronts = {k: v for k, v in (meta.get("fronts") or {}).items() if k != step}
+        if colour is not None:
+            fronts[step] = colour
+        if fronts:
+            meta["fronts"] = fronts
+        else:
+            meta.pop("fronts", None)
+        (path / "session.json").write_text(json.dumps(meta, indent=2))
+        try:
+            result = reanalyse(path, progress=lambda *_: None)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        (path / "moves.json").write_text(json.dumps(result, indent=2))
+        return {"session": session_id, "fronts": fronts}
+
     @app.get("/api/sessions/{session_id}/video/{name}")
     def video(session_id: str, name: str) -> FileResponse:
         path = _session_dir(root, session_id)

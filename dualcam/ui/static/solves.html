@@ -108,6 +108,10 @@
           border: 1px solid var(--line); background: var(--panel); }
   .step.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .step .head { cursor: pointer; }
+  .front { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .front select { font: inherit; font-size: 12px; padding: 1px 3px; border-radius: 5px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); }
+  .front.mine select { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .step .name { font-weight: 650; display: flex; align-items: center; gap: 7px; }
   .step .name .dot { width: 9px; height: 9px; border-radius: 50%; }
   .step .nums { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 2px; }
@@ -325,6 +329,25 @@ function eventsOf(i) {
   const s = P.stages[i], prev = i ? P.stages[i - 1].end_ms : -Infinity;
   return P.events.map((e, k) => ({...e, k})).filter(e => e.t > prev && e.t <= s.end_ms + 1);
 }
+// The face the cuber had in front for a step: the app's pick, or theirs (that step only), sent back to re-analyse
+const COLOUR_NAMES = ["white", "red", "green", "yellow", "orange", "blue"];
+function frontHtml(s) {
+  const got = (P.a.step_fronts || {})[s.name], mine = (P.data.meta.fronts || {})[s.name];
+  const cross = COLOUR_NAMES.indexOf(P.a.cfop.cross_colour);
+  if (got == null || cross < 0 || !s.moves.length) return "";
+  const sides = [0, 1, 2, 3, 4, 5].filter(c => c !== cross && c !== (cross + 3) % 6);
+  const opts = [`<option value="">${mine == null ? "auto: " + COLOUR_NAMES[got] : "auto"}</option>`]
+    .concat(sides.map(c => `<option value="${c}" ${mine === c ? "selected" : ""}>${COLOUR_NAMES[c]}</option>`));
+  return `<div class="front ${mine != null ? "mine" : ""}" title="The face you had in front for this step only">front
+    <select data-step="${esc(s.name)}">${opts.join("")}</select></div>`;
+}
+async function setFront(step, colour) {
+  const id = P.data.summary.id;
+  const r = await fetch(`/api/sessions/${id}/front`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({step, colour})});
+  if (!r.ok) console.warn("front not changed:", (await r.json().catch(() => ({}))).detail);
+  await show(id);
+}
 function buildSteps() {
   const labels = P.a.step_labels || {};
   const pauses = P.a.pauses || [];
@@ -345,10 +368,15 @@ function buildSteps() {
     return `<div class="step" id="step${i}"><div class="head" data-i="${i}">
         <div class="name"><span class="dot" style="background:${COL(s.name)}"></span>${esc(P.details[i]?.title || s.name)}</div>
         <div class="nums">${caseName ? caseImg(s.name.toLowerCase(), caseName, 36) : ""}${[label, caseName].filter(Boolean).map(esc).join(" · ")}${label || caseName ? "<br>" : ""}${fmt(s.time_ms)} · look ${fmt(s.recognition_ms)} · ${s.moves.length} moves${s.tps ? " · " + s.tps.toFixed(1) + " tps" : ""}</div></div>
+        ${frontHtml(s)}
       ${looksHtml(s.name)}
       <div class="mvs">${chips || '<span class="note">nothing to do (skip)</span>'}</div></div>`;
   }).join("");
   document.querySelectorAll(".step .head").forEach(h => h.onclick = () => gotoStep(+h.dataset.i));
+  document.querySelectorAll(".front select").forEach(sel => {
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = () => { sel.disabled = true; setFront(sel.dataset.step, sel.value === "" ? null : +sel.value); };
+  });
   document.querySelectorAll(".mv").forEach(m => m.onclick = () => seekTo(P.events[+m.dataset.k].t + 1));
 }
 

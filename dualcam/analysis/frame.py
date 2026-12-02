@@ -29,8 +29,10 @@ CAMERA_COST = 2.5
 BACK_SLOT_COST = 1.5
 # Facelets (URFDLB, 9 each) of each F2L slot: edge, then corner, with the cross on the bottom
 _SLOTS = {
-    "FR": (23, 12, 26, 15, 29), "FL": (21, 41, 24, 44, 27),
-    "BR": (14, 48, 17, 51, 35), "BL": (50, 39, 53, 42, 33),
+    "FR": (23, 12, 26, 15, 29),
+    "FL": (21, 41, 24, 44, 27),
+    "BR": (14, 48, 17, 51, 35),
+    "BL": (50, 39, 53, 42, 33),
 }
 _CENTRE = {i: 9 * (i // 9) + 4 for s in _SLOTS.values() for i in s}
 
@@ -165,10 +167,18 @@ def _camera_front(cuber: Cube, seg: list[dict], side) -> int | None:
     return max(counts, key=counts.get) if counts else None
 
 
-def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs: dict[str, list[str]]) -> dict:
+def rewrite(
+    setup: str,
+    events: list[dict],
+    stages: list[dict],
+    cross: int,
+    algs: dict[str, list[str]],
+    fronts: dict[str, int] | None = None,
+) -> dict:
     """`setup`: the replay's start (hold, scramble, inspection rotation); `events`: the moves as the cameras gave them;
-    `stages`: the CFOP steps (end_ms); `algs`: per step name ("OLL", "PLL") the cuber's algs. Returns the start
-    rotation into the cuber's frame and the events rewritten (y turns inserted where the front changes)."""
+    `stages`: the CFOP steps (end_ms); `algs`: per step name ("OLL", "PLL") the cuber's algs; `fronts`: per step name
+    the colour the cuber says was in front (their word over everything else). Returns the start rotation into the
+    cuber's frame, the events rewritten (y turns inserted where the front changes) and the front colour per step."""
     cuber = Cube.solved().apply(setup)
     side = lambda c: c not in (cross, (cross + 3) % 6)  # noqa: E731
     f0 = _centres(cuber)["F"]
@@ -176,6 +186,7 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
     view = cuber.apply(start)
     parsed = {k: [_norm(a) for a in v] for k, v in algs.items()}
     out: list[dict] = []
+    used: dict[str, int] = {}
     k = 0
     for i, st in enumerate(stages):
         last = i == len(stages) - 1
@@ -190,12 +201,15 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         if st["name"] in ("OLL", "PLL"):
             seg = _rejoin_wide(seg)
         cam_front = _camera_front(cuber, seg, side)
+        forced = (fronts or {}).get(st["name"])
+        forced = forced if forced is not None and side(forced) else None
+        allowed = [y for y in _Y if forced is None or _centres(base.apply(y) if y else base)["F"] == forced]
         cuber_before = cuber
         best = None
         last_layer = st["name"] in ("OLL", "PLL")
         # the last layer keeps wide moves and slices as written when that reads as one of the cuber's algs (which
         # use r, M, f); otherwise, and in the cross and F2L, they are written plainly
-        for y, plain in [(y, p) for y in _Y for p in ((False, True) if last_layer else (True,))]:
+        for y, plain in [(y, p) for y in allowed for p in ((False, True) if last_layer else (True,))]:
             toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg, plain)
             score = _score(" ".join(toks).split(), parsed.get(st["name"], []), st["name"] == "cross")
             score += (ROTATE_COST + (0.1 if y == "y2" else 0.0)) if y else 0.0  # a half turn: the less likely miss
@@ -214,7 +228,7 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
             # one of the cuber's algs: read in the hold needing the fewest U turns around it, a rotation counting as
             # one U turn and facing away from the cameras a little more (an AUF is a U turn, not a turned cube)
             options = []
-            for y2 in _Y:
+            for y2 in allowed:
                 v0 = base.apply(y2) if y2 else base
                 _, c2, v2 = _write(cuber_before, v0, seg, True)
                 got = _snap(v0, v2, algs.get(st["name"], []))
@@ -223,6 +237,7 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
                     options.append((got[2] + (1.0 if y2 else 0) + (0.25 if away else 0), y2, c2, got[:2]))
             if options:
                 _, y, cuber, snapped = min(options, key=lambda o: o[0])
+        used[st["name"]] = _centres(base.apply(y) if y else base)["F"]
         turn = format_alg(parse_alg(f"{upright} {y}")) if upright or y else ""
         if turn:
             out.append({"t": seg[0]["t"] - 1.0, "token": turn, "kind": "rotation"})
@@ -237,7 +252,7 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         for e, tok in zip(seg, toks, strict=True):
             for part in tok.split():  # a slice written plainly is two turns, at the same moment
                 out.append({"t": e["t"], "token": part, "kind": e["kind"]})
-    return {"start": start, "events": out}
+    return {"start": start, "events": out, "fronts": used}
 
 
 def _snap(before: Cube, after: Cube, algs: list[str]) -> tuple[list[str], Cube, int] | None:
