@@ -3,6 +3,8 @@ OLL / PLL cases by the cuber's own algs."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from dualcam.analysis.cases import name_oll, name_pll
@@ -145,6 +147,7 @@ def analyse(
     saved: dict[int, np.ndarray] | None = None,
     extra_algs: dict | None = None,
     fronts: dict[str, int] | None = None,
+    f2l_root: Path | None = None,
 ) -> dict:
     """`fronts`: per step name, the colour the cuber set as their front for it (from the solves page)."""
     raw = face_turns(solve_part["moves"])
@@ -227,6 +230,15 @@ def analyse(
 
         # the replay as the cuber sees it: cross colour on the bottom, their front in front
         out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i, rewritten)
+        if rewritten:
+            # F2L advice: the cuber's known solutions (data/f2l_algs.json) tried on each pair as it was
+            from dualcam.analysis.f2l_advice import advise, library
+
+            lib = library(f2l_root) if f2l_root is not None else ()
+            if lib:
+                out["f2l_advice"] = advise(
+                    f"{hold} {scramble} {inspection}", out["events"], stages["stages"], lib, COLOUR_NAMES
+                )
         from dualcam.analysis.triggers import find_triggers
 
         out["triggers"] = find_triggers(out["events"], stages["stages"])

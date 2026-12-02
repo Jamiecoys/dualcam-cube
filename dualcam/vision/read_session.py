@@ -235,6 +235,10 @@ def read_camera(
     return records
 
 
+# During a timed solve the reader looks at every SOLVE_EVERY-th frame (2: 15 fps of a 30 fps video)
+SOLVE_EVERY = 2
+
+
 def read_session(
     session: Path,
     model_dir: Path,
@@ -269,7 +273,7 @@ def read_session(
         # every 3rd frame decoded a solve exactly as every frame did, docs/analysis.md); before it, a frame in four
         # (enough to see the scrambled cube and find the hold)
         from_ms = float(timer["start"]) - 1500.0
-        keep = lambda k, t: k % 2 == 0 if t >= from_ms else k % 4 == 0  # noqa: E731
+        keep = lambda k, t: k % SOLVE_EVERY == 0 if t >= from_ms else k % 4 == 0  # noqa: E731
     if parallel:
         workers = len(cams)
         threads = max(1, (os.cpu_count() or 4) // workers)

@@ -403,6 +403,7 @@ def decode_session(
                 saved,
                 _user_algs(session),
                 meta.get("fronts"),
+                session.parent,
             )
             if learn:  # a scramble watched in a known hold: keep its camera rotations for timer-only recordings
                 _keep_calibration(session, meta, result["analysis"])
@@ -461,6 +462,12 @@ def reanalyse(session: Path, progress=print) -> dict:
         records = [r for r in records if r["cam"] in cams]
     start = scrambled(result.get("start_scramble") or result["scramble"], result["hold"])
     learn = (0.0, solve["start_ms"]) if result["includes_scramble"] else None
+    # A solve analysed with the saved calibration keeps the one it was analysed with: the saved one changes when
+    # the cameras are moved and calibrated again, and would turn the frame of every solve recorded before
+    prior = result.get("analysis") or {}
+    saved = _saved_calibration(session, meta)
+    if prior.get("calibration_source") == "saved" and prior.get("camera_rotations"):
+        saved = {int(c): np.asarray(k, float) for c, k in prior["camera_rotations"].items()}
     result["analysis"] = analyse(
         records,
         solve,
@@ -468,9 +475,10 @@ def reanalyse(session: Path, progress=print) -> dict:
         result["hold"],
         learn,
         result.get("start_scramble") or result["scramble"],
-        _saved_calibration(session, meta),
+        saved,
         _user_algs(session),
         meta.get("fronts"),
+        session.parent,
     )
     progress(f"  solve as written: {result['analysis']['cuber']}")
     return result

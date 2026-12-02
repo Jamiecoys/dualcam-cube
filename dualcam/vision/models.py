@@ -155,6 +155,10 @@ def providers(device: Device) -> list[str]:
     return [p for p in ("CoreMLExecutionProvider", "CPUExecutionProvider") if p in available]
 
 
+# Where CoreML runs a model: ALL (it picks among CPU, GPU and Neural Engine), CPUAndNeuralEngine, CPUAndGPU
+COREML_UNITS = "ALL"
+
+
 def open_session(path: Path, device: Device = "auto", threads: int | None = None) -> ort.InferenceSession:
     """`threads`: CPU threads for this session (None: ONNX Runtime's default, all cores)."""
     opts = ort.SessionOptions()
@@ -168,7 +172,7 @@ def open_session(path: Path, device: Device = "auto", threads: int | None = None
             cache = path.parent / ".coreml_cache"
             cache.mkdir(parents=True, exist_ok=True)
             prov_list.append(
-                (p, {"ModelFormat": "NeuralNetwork", "MLComputeUnits": "ALL", "ModelCacheDirectory": str(cache)})
+                (p, {"ModelFormat": "NeuralNetwork", "MLComputeUnits": COREML_UNITS, "ModelCacheDirectory": str(cache)})
             )
         else:
             prov_list.append(p)
