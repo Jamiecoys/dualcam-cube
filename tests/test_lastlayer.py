@@ -81,7 +81,7 @@ def test_a_pll_alg_inside_the_oll_step_is_split_off():
     moves = ["D"] + oll + jb
     t = [float(100 * i) for i in range(len(moves))]
     stages = [
-        {"name": "cross", "moves": ["D"], "start_ms": 0.0, "end_ms": 0.0, "recognition_ms": 0.0, "time_ms": 0.0, "tps": 0},
+        {"name": "cross", "moves": ["D"], "start_ms": 0.0, "end_ms": 0.0, "recognition_ms": 0, "time_ms": 0, "tps": 0},
         {"name": "OLL", "moves": oll + jb, "start_ms": 100.0, "end_ms": t[-1], "recognition_ms": 100.0,
          "time_ms": t[-1], "tps": 1.0},
         {"name": "PLL", "moves": [], "start_ms": t[-1], "end_ms": t[-1], "recognition_ms": 0, "time_ms": 0, "tps": 0},

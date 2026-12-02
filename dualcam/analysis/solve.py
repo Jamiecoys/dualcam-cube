@@ -184,6 +184,9 @@ def analyse(
 
         # the replay as the cuber sees it: cross colour on the bottom, their front in front
         out["view"] = cuber_view(f"{hold} {scramble} {inspection}", out["events"], cross_i)
+        from dualcam.analysis.triggers import find_triggers
+
+        out["triggers"] = find_triggers(out["events"], stages["stages"])
         out["stage_details"] = stage_details(start_colours, stages)
         from dualcam.analysis.coach import step_labels
 

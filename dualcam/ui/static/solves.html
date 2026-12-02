@@ -49,6 +49,8 @@
   .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .mid { font-size: 17px; font-weight: 600; }
   .caseline { display: flex; align-items: center; gap: 8px; }
+  .trig { color: var(--accent); font-weight: 600; }
+  .trig sub { font-size: 9px; font-weight: 500; color: var(--muted); margin-left: 1px; }
   .looks { margin: 4px 0 2px; display: grid; gap: 4px; font-size: 12px; }
   .look { display: flex; align-items: center; gap: 6px; }
   .look .v.ok { color: var(--pll); } .look .v.warn { color: #b7791f; } .look .v.bad { color: #c53030; font-weight: 600; }
@@ -330,10 +332,15 @@ function buildSteps() {
     const evs = eventsOf(i);
     const label = labels[s.name] && labels[s.name] !== s.name ? labels[s.name] : "";
     const caseName = s.name === "OLL" ? P.a.oll_case : s.name === "PLL" ? P.a.pll_case : "";
+    const opens = {}, closes = {};
+    for (const g of P.a.triggers || []) { opens[g.start] = g; closes[g.end] = g; }
     const chips = evs.map((e, j) => {
       const gap = j && pauses.find(p => Math.abs(p.end - e.t) < 1);
+      const g0 = opens[e.k], g1 = closes[e.k];
       return (gap ? `<span class="pause" title="paused ${fmt(gap.ms)}">⏸ ${(gap.ms / 1000).toFixed(1)}</span>` : "")
-        + `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-k="${e.k}">${esc(e.token)}</span>`;
+        + (g0 ? `<span class="trig" title="${esc(g0.name)}">(</span>` : "")
+        + `<span class="mv ${e.kind === "rotation" ? "rot" : ""}" data-k="${e.k}">${esc(e.token)}</span>`
+        + (g1 ? `<span class="trig" title="${esc(g1.name)}">)${g1.times > 1 ? "×" + g1.times : ""}<sub>${esc(g1.name)}</sub></span>` : "");
     }).join("");
     return `<div class="step" id="step${i}"><div class="head" data-i="${i}">
         <div class="name"><span class="dot" style="background:${COL(s.name)}"></span>${esc(P.details[i]?.title || s.name)}</div>
