@@ -94,6 +94,7 @@ class Rig:
         self._reopen = reopen
         self._last_try: dict[int, float] = {}
         self.reconnects: dict[int, str] = {}  # what the last reconnect of each camera did
+        self.off: dict[int, str] = {}  # cameras the cuber turned off, by id: closed, not recorded, not reopened
 
     def latest(self, cam_id: int) -> np.ndarray | None:
         for c in self.cams:
@@ -119,6 +120,7 @@ class Rig:
             ],
             "errors": self.errors,
             "missing": [{"id": i, "name": n, "reconnect": self.reconnects.get(i)} for i, n in self.missing.items()],
+            "off": [{"id": i, "name": n} for i, n in sorted(self.off.items())],
             "scramble": self.scramble,
             "recording": None
             if take is None
@@ -250,6 +252,32 @@ class Rig:
             self.indices = [self.indices[i] for i in order]
         self.reconnects[cam_id] = f"reopened {name} (camera {index})"
         return self.reconnects[cam_id]
+
+    def turn_off(self, cam_id: int) -> str:
+        """Close a camera and leave it closed: later recordings use the other cameras. Not while recording."""
+        with self._lock:
+            if self.take is not None:
+                return "not while recording"
+        pos = next((i for i, c in enumerate(self.cams) if c.cam_id == cam_id), None)
+        if pos is None:
+            if cam_id in self.missing:
+                self.off[cam_id] = self.missing.pop(cam_id)
+                return f"turned off {self.off[cam_id]}"
+            return "no such camera"
+        cam = self.cams.pop(pos)
+        self.indices.pop(pos)
+        cam.attach(None)
+        cam.stop()
+        self.off[cam_id] = cam.name
+        return f"turned off {cam.name}"
+
+    def turn_on(self, cam_id: int) -> str:
+        """Open a camera turned off again (by its name, as a reconnect does)."""
+        if cam_id not in self.off:
+            return "not turned off"
+        self.missing[cam_id] = self.off.pop(cam_id)
+        result = self.reconnect(cam_id)
+        return result if result.startswith("reopened") else f"{result} (it will be tried again)"
 
     def tick(self) -> None:
         """Called from the app's status polling: stop a recording left running too long, and reopen a camera that

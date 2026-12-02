@@ -96,6 +96,34 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
             "restarting": restarting,
         }
 
+    off_file = root.parent / "cameras_off.json"  # cameras turned off, by name: kept off when the app restarts
+
+    def save_off() -> None:
+        off_file.write_text(json.dumps(sorted(rig.off.values())))
+
+    try:
+        for name in json.loads(off_file.read_text()) if off_file.exists() else []:
+            for cam in [c for c in rig.cams if c.name == name]:
+                rig.turn_off(cam.cam_id)
+            for cam_id in [i for i, n in rig.missing.items() if n == name]:
+                rig.turn_off(cam_id)
+    except (json.JSONDecodeError, OSError):
+        pass
+
+    @app.post("/api/live/cameras/{cam_id}/off")
+    def camera_off(cam_id: int) -> dict:
+        result = rig.turn_off(cam_id)
+        if not result.startswith("turned off"):
+            raise HTTPException(409, result)
+        save_off()
+        return {"camera": cam_id, "result": result}
+
+    @app.post("/api/live/cameras/{cam_id}/on")
+    def camera_on(cam_id: int) -> dict:
+        result = rig.turn_on(cam_id)
+        save_off()
+        return {"camera": cam_id, "result": result}
+
     @app.post("/api/live/cameras/{cam_id}/reconnect")
     def reconnect(cam_id: int) -> dict:
         """Close the camera and open it again by name (wakes an iPhone's Continuity Camera that dropped). When this

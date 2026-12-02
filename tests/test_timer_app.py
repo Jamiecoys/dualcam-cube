@@ -240,3 +240,26 @@ def test_resume_queues_unprocessed_timed_solves_but_not_skipped_ones(tmp_path):
     assert jobs.resume(tmp_path) == ["20261201-100000"]
     time.sleep(0.3)
     assert ran == ["20261201-100000", "20261201-100000"]  # read, then decode
+
+
+def test_a_camera_turned_off_is_not_recorded_and_stays_off(tmp_path):
+    reopened = []
+
+    def reopen(name):
+        reopened.append(name)
+        return 1, FakeSource(30), name
+
+    rig = Rig([("fake A", 0, lambda: FakeSource(30)), ("fake B", 1, lambda: FakeSource(30))], tmp_path, reopen=reopen)
+    client = TestClient(create_app(tmp_path, rig, Jobs(run=lambda step, s: True)))
+    try:
+        assert client.post("/api/live/cameras/1/off").json()["result"] == "turned off fake B"
+        s = client.get("/api/live/status").json()
+        assert [c["name"] for c in s["cameras"]] == ["fake A"] and s["off"] == [{"id": 1, "name": "fake B"}]
+        rig.tick()  # an off camera is not reopened by the watchdog
+        assert reopened == []
+        assert json.loads((tmp_path.parent / "cameras_off.json").read_text()) == ["fake B"]
+        assert client.post("/api/live/cameras/1/on").json()["result"].startswith("reopened")
+        assert [c["name"] for c in client.get("/api/live/status").json()["cameras"]] == ["fake A", "fake B"]
+        assert json.loads((tmp_path.parent / "cameras_off.json").read_text()) == []
+    finally:
+        rig.close()
