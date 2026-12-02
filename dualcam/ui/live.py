@@ -74,8 +74,10 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
         if not models:
             from dualcam.vision.infer import OnnxDetector, OnnxReader
 
-            models["detector"] = OnnxDetector(models_dir, "cpu")
-            models["reader"] = OnnxReader(models_dir, "cpu")
+            # two CPU threads each (processing in the background needs the rest); the reader on CoreML (GPU / Neural
+            # Engine, faster there; the CPU if it fails), the detector on the CPU (faster there), as in processing
+            models["detector"] = OnnxDetector(models_dir, "cpu", threads=2)
+            models["reader"] = OnnxReader(models_dir, "auto", threads=2)
         return models["detector"], models["reader"]
 
     @app.get("/api/live/status")

@@ -81,6 +81,9 @@
   .cam { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 12px; }
   .cam.off { opacity: .6; }
   .cam img { width: 100%; border-radius: 6px; display: block; background: #000; aspect-ratio: 16 / 9; object-fit: cover; }
+  body:not(.setup) .cam img, body:not(.setup) .cam .detail, body:not(.setup) #overall { display: none; }
+  .setupbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;
+    font-size: 13px; color: var(--muted); }
   .cam .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
   .pill { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--line); color: var(--muted); }
   .pill.ok { background: var(--good-soft); color: var(--good); }
@@ -128,6 +131,8 @@
     </div>
   </div>
   <aside class="right">
+    <div class="setupbar"><span id="setupNote">Previews and the set-up check are off while you solve.</span>
+      <button class="small" id="setupBtn" title="Camera previews and the set-up check: for placing the cameras">Camera set-up</button></div>
     <div class="overall" id="overall"><b>Checking the cameras…</b></div>
     <div id="cams"></div>
     <div class="cam" id="calib"><div class="top"><b>Camera calibration</b><span class="pill" id="calPill">…</span></div>
@@ -392,6 +397,7 @@ function showVerify(v, faces) {
 let verifying = false;
 async function verifyScramble() {
   if (!live || verifying || !["scramble", "inspect"].includes(st) || document.hidden) return;
+  if (verifyHits.ok >= 2) return;  // this scramble is confirmed: no need to keep reading the cube
   verifying = true;
   try {
     const r = await fetch("/api/live/verify");
@@ -416,12 +422,24 @@ async function calibrate() {
   $("calBtn").disabled = false;
   status();
 }
+// Camera set-up (previews + the set-up check) is for placing the cameras: off otherwise, so the Mac's CPU goes to
+// recording and processing. Remembered by this browser.
+let setupOn = false;
+try { setupOn = localStorage.getItem("dualcam.setup") === "1"; } catch (e) { /* storage blocked: off */ }
+function showSetup(on) {
+  setupOn = on;
+  try { localStorage.setItem("dualcam.setup", on ? "1" : "0"); } catch (e) { /* not remembered */ }
+  document.body.classList.toggle("setup", on);
+  $("setupBtn").textContent = on ? "Done setting up" : "Camera set-up";
+  $("setupNote").textContent = on ? "Place the cameras so each sees the cube clearly." : "Previews and the set-up check are off while you solve.";
+  if (on) check();
+}
 // Previews: one snapshot at a time per camera (no stream held open), ~6 a second, 1 a second while solving
 async function previewLoop(img) {
   const id = img.dataset.cam;
   while (document.body.contains(img)) {
     const solving = ["running", "ready", "holding"].includes(st);
-    if (!document.hidden) {
+    if (!document.hidden && setupOn) {
       try {
         const r = await fetch(`/api/live/frame/${id}?t=${Date.now()}`, {cache: "no-store"});
         if (r.status === 404 && (await r.clone().json().catch(() => ({}))).detail === "Not Found") {
@@ -441,7 +459,7 @@ async function previewLoop(img) {
 }
 let checking = false;
 async function check() {
-  if (!live || checking || !["scramble", "idle", "inspect"].includes(st) || document.hidden) return;
+  if (!live || checking || !setupOn || !["scramble", "idle", "inspect"].includes(st) || document.hidden) return;
   checking = true;
   try {
     const r = await fetch("/api/live/check");
@@ -530,6 +548,8 @@ async function init() {
     check();
     status();
     $("calBtn").onclick = calibrate;
+    $("setupBtn").onclick = () => showSetup(!setupOn);
+    showSetup(setupOn);
   }
   $("next").onclick = newScramble;
   loadSessions();
