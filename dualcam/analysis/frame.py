@@ -24,6 +24,26 @@ ROTATE_COST = 0.5
 # The cameras' front (the hold they saw during the step) is the default: a step is written facing another way only
 # when the moves say so clearly (a B turn after the cross, or a last-layer alg that reads right only in that hold)
 CAMERA_COST = 2.5
+# Once the cameras' front is overruled the cuber turned the cube, and they turn it to bring the pair's slot to the front
+# (U L' U2 L on the front-left, not U R' U2 R on the back-right): a back slot in a hold the cameras did not see costs
+BACK_SLOT_COST = 1.5
+# Facelets (URFDLB, 9 each) of each F2L slot: edge, then corner, with the cross on the bottom
+_SLOTS = {
+    "FR": (23, 12, 26, 15, 29), "FL": (21, 41, 24, 44, 27),
+    "BR": (14, 48, 17, 51, 35), "BL": (50, 39, 53, 42, 33),
+}
+_CENTRE = {i: 9 * (i // 9) + 4 for s in _SLOTS.values() for i in s}
+
+
+def _slots_solved(c: Cube) -> set[str]:
+    f = c.facelets()
+    return {k for k, idx in _SLOTS.items() if all(f[i] == f[_CENTRE[i]] for i in idx)}
+
+
+def _back_slot(before: Cube, after: Cube) -> bool:
+    """The F2L step put its pair in a back slot of this hold (and none at the front)."""
+    new = _slots_solved(after) - _slots_solved(before)
+    return bool(new) and all(k[0] == "B" for k in new)
 
 
 def _face(tok: str) -> str:
@@ -178,10 +198,12 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         for y, plain in [(y, p) for y in _Y for p in ((False, True) if last_layer else (True,))]:
             toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg, plain)
             score = _score(" ".join(toks).split(), parsed.get(st["name"], []), st["name"] == "cross")
-            score += ROTATE_COST if y else 0.0
+            score += (ROTATE_COST + (0.1 if y == "y2" else 0.0)) if y else 0.0  # a half turn: the less likely miss
             v0 = base.apply(y) if y else base
             if cam_front is not None and _centres(v0)["F"] != cam_front:
                 score += CAMERA_COST
+                if st["name"].startswith("F2L") and _back_slot(v0, v2):
+                    score += BACK_SLOT_COST
             if last_layer and not plain and not _reads_as_alg(toks, parsed.get(st["name"], [])):
                 score += 0.5  # not one of the cuber's algs: no reason to keep a wide move that tilts the frame
             if best is None or score < best[0]:
