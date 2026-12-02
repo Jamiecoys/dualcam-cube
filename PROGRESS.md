@@ -255,8 +255,10 @@ Changes made by Gemini (reviewed, committed with this note):
   1. Reader shortcuts (detector every 4th frame, reader skipped on still frames, one shared model): re-read of 161604
      in ~3.5 min (3058 frames, ~14 fps vs 4.8-6.4 before); scramble part still **exact** (both cameras and Mac
      alone), solve followed (69 moves, 78 % agree); coverage unchanged (Mac usable 78.9 → 79.4 %, iPhone 51.6 → 51.1 %).
-     Checked with motion ≤ 0.008 and ≤ 3 skips; Gemini has since loosened that (0.022, 6 skips, uncommitted, with a
-     CoreML model cache): **re-check the 161604 scramble part after those changes.**
+     That run actually used motion ≤ 0.008 and ≤ 3 skips. Gemini's 0.022 / 6 skips (first hidden by a stale .pyc
+     of the same size and mtime) re-checked on 161604: 1021 frames reused instead of 233, scramble part still exact
+     (both and Mac alone); but 137 reused frames were moving (> MOTION), so the threshold is now MOTION (0.02),
+     6 skips kept. CoreML model cache kept.
   2. Relaxed still gate: identical on all 12 decodes (4 ground-truth scrambles × both / Mac / iPhone): harmless, no
      gain shown yet. (In this run 161604 Mac-only was 18 off with default options, not exact as in the eval table.)
 
