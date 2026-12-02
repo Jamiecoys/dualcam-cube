@@ -16,11 +16,13 @@ from dualcam.cube.state import Cube
 _Y = ["", "y", "y2", "y'"]
 # How unusual a turn of each face is for a cuber holding the cross on the bottom (R, U, F the usual ones). B turns come
 # up only in the cross (the cuber's own words): after it, a B means the front was taken wrong
-_COST = {"R": 0.0, "U": 0.0, "F": 0.3, "L": 0.6, "D": 0.6, "B": 6.0}
+_COST = {"R": 0.0, "U": 0.0, "F": 0.3, "L": 0.3, "D": 0.6, "B": 6.0}  # left-hand pairs are normal
 _COST_CROSS = {**_COST, "B": 0.6}
-# A y between steps must be earned: cubers often solve a pair in a back slot without turning the cube, so the front
-# changes only when the moves read clearly better in the new hold (about two unusual turns fewer)
-ROTATE_COST = 1.5
+# A y between steps must be earned: cubers often solve a pair in a back slot without turning the cube
+ROTATE_COST = 0.5
+# The cameras' front (the hold they saw during the step) is the default: a step is written facing another way only
+# when the moves say so clearly (a B turn after the cross, or a last-layer alg that reads right only in that hold)
+CAMERA_COST = 2.5
 
 
 def _face(tok: str) -> str:
@@ -90,6 +92,19 @@ def _write(cuber: Cube, view: Cube, events: list[dict], plain: bool = False) -> 
     return out, cuber, view
 
 
+def _camera_front(cuber: Cube, seg: list[dict], side) -> int | None:
+    """The colour the cameras had in front for most of the step's turns (None: tilted all the way through)."""
+    counts: dict[int, int] = {}
+    for e in seg:
+        tok = e["token"]
+        if e["kind"] != "rotation" and tok[0] not in "xyz":
+            f = _centres(cuber)["F"]
+            if side(f):
+                counts[f] = counts.get(f, 0) + 1
+        cuber = cuber.apply(tok)
+    return max(counts, key=counts.get) if counts else None
+
+
 def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs: dict[str, list[str]]) -> dict:
     """`setup`: the replay's start (hold, scramble, inspection rotation); `events`: the moves as the cameras gave them;
     `stages`: the CFOP steps (end_ms); `algs`: per step name ("OLL", "PLL") the cuber's algs. Returns the start
@@ -112,6 +127,7 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         f = _centres(view)["F"]
         upright = _settle(view, cross, f if side(f) else None)
         base = view.apply(upright) if upright else view
+        cam_front = _camera_front(cuber, seg, side)
         best = None
         last_layer = st["name"] in ("OLL", "PLL")
         # the last layer keeps wide moves and slices as written when that reads as one of the cuber's algs (which
@@ -120,6 +136,9 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
             toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg, plain)
             score = _score(" ".join(toks).split(), parsed.get(st["name"], []), st["name"] == "cross")
             score += ROTATE_COST if y else 0.0
+            v0 = base.apply(y) if y else base
+            if cam_front is not None and _centres(v0)["F"] != cam_front:
+                score += CAMERA_COST
             if last_layer and not plain and score > -40:
                 score += 0.5  # not one of the cuber's algs: no reason to keep a wide move that tilts the frame
             if best is None or score < best[0]:
