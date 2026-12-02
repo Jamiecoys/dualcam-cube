@@ -83,11 +83,14 @@ const store = {
   set(k, v) { try { localStorage.setItem("cases." + k, JSON.stringify(v)); } catch {} },
 };
 const S = { tab: store.get("tab", "library"), kind: store.get("kind", "PLL"), sort: store.get("sort", "slowest"),
-            picked: new Set(store.get("picked", [])), mode: store.get("mode", "recognition"), lib: null };
+            picked: new Set(store.get("picked", [])), mode: store.get("mode", "recognition"), pool: store.get("pool", "mine"), lib: null };
 const pickKey = (kind, name) => kind + ":" + name;
 
 async function load() {
   S.lib = await (await fetch("/api/cases")).json();
+  if (location.hash === "#drill") {  // from the Analyse page's "Drill these": practice on your costliest cases
+    S.tab = "practice"; S.pool = "worst"; store.set("tab", S.tab); store.set("pool", S.pool);
+  }
   render();
 }
 function render() {
@@ -114,12 +117,13 @@ function renderLibrary() {
     seen: (a, b) => b.n - a.n,
     name: () => 0,
     practise: (a, b) => (b.practice.look ?? 0) - (a.practice.look ?? 0),
+    drill: (a, b) => (b.drill_ms ?? 0) - (a.drill_ms ?? 0) || total(b) - total(a),
   };
   cases.sort(sorts[S.sort] || sorts.name);
   const seen = cases.filter(c => c.n).length;
   $("m").innerHTML = `
     <div class="bar">${kindBar()}
-      <select id="sort">${[["slowest", "Slowest first"], ["seen", "Most seen"], ["name", "Cube Academy order"], ["practise", "Slowest to recognise (practice)"]]
+      <select id="sort">${[["drill", "Worth drilling (time lost per solve)"], ["slowest", "Slowest first"], ["seen", "Most seen"], ["name", "Cube Academy order"], ["practise", "Slowest to recognise (practice)"]]
         .map(([v, t]) => `<option value="${v}" ${S.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select>
       <span class="note">${seen} of ${cases.length} ${S.kind} cases seen in solves · tick cases to practise them</span>
     </div>
@@ -155,6 +159,7 @@ function caseCard(c) {
       <form class="addalg" data-case="${esc(c.case)}"><input name="alg" placeholder="add your own alg…" autocomplete="off" spellcheck="false"><button class="btn" title="Checked on the cube model before it is saved">Add</button><div class="err"></div></form>
       <div class="nums">
         <span>In solves</span><span>${c.n ? c.n + "×" : "not yet"}</span>
+        ${c.drill_ms >= 10 ? `<span>Costs you</span><span><b>~${(c.drill_ms / 1000).toFixed(2)} s</b> per solve</span>` : ""}
         ${c.n ? `<span>Recognition</span><span>${fmt(c.look)}</span><span>Execution</span><span>${fmt(c.exec)}</span><span>Best</span><span>${fmt(c.best)}</span>` : ""}
         ${p.named ? `<span>Named (practice)</span><span>${p.named_right}/${p.named} · ${fmt(p.look)}</span>` : ""}
         ${p.exec != null ? `<span>Alg (practice)</span><span>${fmt(p.exec)} · best ${fmt(p.best_exec)}</span>` : ""}
@@ -166,7 +171,10 @@ function caseCard(c) {
 
 // --- practice ---
 const D = { on: false, case: null, shown: 0, results: [], timer: null, phase: "idle", downAt: 0, startAt: 0 };
+// "My costliest": the cases losing you the most time per solve (up to 8), the worst coming up the most often
+const worst = () => S.lib[S.kind].filter(c => c.drill_ms >= 10).sort((a, b) => b.drill_ms - a.drill_ms).slice(0, 8);
 function pool() {
+  if (S.pool === "worst" && worst().length) return worst().map(c => c.case);
   const all = S.lib[S.kind].map(c => c.case);
   const picked = all.filter(n => S.picked.has(pickKey(S.kind, n)));
   return picked.length ? picked : all;
@@ -176,11 +184,14 @@ function renderPractice() {
   $("m").innerHTML = `
     <div class="bar">${kindBar()}
       <div class="seg" id="mode">${[["recognition", "Recognition"], ["execution", "Execution"]].map(([m, t]) => `<button data-m="${m}" class="${S.mode === m ? "on" : ""}">${t}</button>`).join("")}</div>
-      <span class="note">${picked ? `${p.length} ticked ${S.kind} cases` : `all ${p.length} ${S.kind} cases (tick cases in the Library to narrow)`}</span>
+      <div class="seg" id="poolSeg">${[["mine", "Ticked / all"], ["worst", "My costliest"]].map(([v, t]) => `<button data-p="${v}" class="${(S.pool || "mine") === v ? "on" : ""}">${t}</button>`).join("")}</div>
+      <span class="note">${S.pool === "worst" ? (worst().length ? `your ${p.length} costliest ${S.kind} cases, the worst most often: ${worst().map(c => esc(c.case)).join(", ")}` : `no ${S.kind} case seen twice yet: all cases`)
+        : picked ? `${p.length} ticked ${S.kind} cases` : `all ${p.length} ${S.kind} cases (tick cases in the Library to narrow)`}</span>
     </div>
     <div class="card"><div class="stage" id="stage"></div></div>
     <div class="card"><h3 style="margin:0 0 8px;font-size:13px">This session</h3><div id="summary" class="note">Nothing yet.</div></div>`;
   bindKind(renderPractice);
+  $("poolSeg").onclick = e => { if (e.target.dataset.p) { S.pool = e.target.dataset.p; store.set("pool", S.pool); renderPractice(); } };
   $("mode").onclick = e => { if (e.target.dataset.m) { S.mode = e.target.dataset.m; store.set("mode", S.mode); renderPractice(); } };
   D.results = [];
   next();
@@ -188,6 +199,12 @@ function renderPractice() {
 function pickCase() {
   const p = pool();
   if (p.length === 1) return p[0];
+  if (S.pool === "worst" && worst().length > 1) {  // weighted by the time each costs
+    const w = worst().filter(c => c.case !== D.case), sum = w.reduce((a, c) => a + c.drill_ms, 0);
+    let r = Math.random() * sum;
+    for (const c of w) { if ((r -= c.drill_ms) <= 0) return c.case; }
+    return w[w.length - 1].case;
+  }
   let c;
   do { c = p[Math.floor(Math.random() * p.length)]; } while (c === D.case);
   return c;

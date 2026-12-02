@@ -326,3 +326,14 @@ def test_processing_time_is_saved_with_the_solve(tmp_path):
         time.sleep(0.02)
     p = json.loads((tmp_path / "a" / "processing.json").read_text())
     assert p["read_s"] >= 0 and p["decode_s"] >= 0 and p["total_s"] >= p["read_s"] and p["waited_s"] >= 0
+
+
+def test_reading_history_is_the_median_per_camera_name(app):
+    client, rig, root, ran = app
+    for i, pct in enumerate([50.0, 70.0, 90.0]):
+        d = root / f"20261202-10000{i}"
+        d.mkdir()
+        (d / "session.json").write_text(json.dumps({"cameras": [{"id": 0, "name": "Mac"}, {"id": 1, "name": "Camo"}]}))
+        (d / "coverage.json").write_text(json.dumps({"cameras": {"0": {"usable_pct": pct}, "1": {"usable_pct": 10.0}}}))
+    h = client.get("/api/live/reading-history").json()
+    assert h["Mac"] == {"usable_pct": 70.0, "solves": 3} and h["Camo"]["usable_pct"] == 10.0

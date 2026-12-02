@@ -189,6 +189,26 @@ def add_live_routes(app: FastAPI, rig: Rig, jobs: Jobs, root: Path, session_dir,
 
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
+    @app.get("/api/live/reading-history")
+    def reading_history() -> dict:
+        """Per camera (by name): the share of frames whose faces could be read while solving, median over the last 10
+        processed solves that camera recorded (from each solve's coverage.json): the target for placing it."""
+        import statistics
+
+        found: dict[str, list[float]] = {}
+        dirs = sorted((p for p in root.iterdir() if p.is_dir() and (p / "coverage.json").exists()), reverse=True)
+        for d in dirs:
+            try:
+                cov = json.loads((d / "coverage.json").read_text())["cameras"]
+                names = {str(c["id"]): c["name"] for c in json.loads((d / "session.json").read_text())["cameras"]}
+            except (OSError, ValueError, KeyError):
+                continue
+            for cid, v in cov.items():
+                name = names.get(cid)
+                if name and len(found.setdefault(name, [])) < 10 and v.get("usable_pct") is not None:
+                    found[name].append(float(v["usable_pct"]))
+        return {n: {"usable_pct": round(statistics.median(v), 1), "solves": len(v)} for n, v in found.items() if v}
+
     @app.get("/api/live/check")
     def check() -> dict:
         from dualcam.vision.check import check_rig

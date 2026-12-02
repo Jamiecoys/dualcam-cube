@@ -44,6 +44,7 @@ def case_library(rows: list[dict], practice: list[dict] | None = None, extra: di
                     "verdict": looks[0]["verdict"] if len(looks) == 1 else None,
                 }
             )
+    solves = max(1, sum(not r.get("dnf") for r in rows))
     drills: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for p in practice or []:
         drills[(p["kind"].upper(), p["case"])].append(p)
@@ -81,6 +82,16 @@ def case_library(rows: list[dict], practice: list[dict] | None = None, extra: di
                         "best_exec": min(exe, default=None),
                     },
                 }
+            )
+        # worth drilling: the time a case costs per solve over your typical case of the step (how much slower it is
+        # than the step's median, times how often it comes up); one seen once says little, so twice at least
+        times = [x["look"] + x["exec"] for occ in seen[step].values() for x in occ]
+        typical = float(np.median(times)) if times else None
+        for c in cases:
+            occ = seen[step].get(c["case"], [])
+            c["time"] = _mean([x["look"] + x["exec"] for x in occ])
+            c["drill_ms"] = (
+                max(0.0, c["time"] - typical) * len(occ) / solves if typical is not None and len(occ) >= 2 else 0.0
             )
         out[step] = cases
     return out

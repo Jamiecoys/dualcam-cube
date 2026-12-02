@@ -148,3 +148,17 @@ def test_invalid_solves_are_kept_but_not_counted(tmp_path):
     assert solve_rows(root) == []  # in no statistic
     c.post(f"/api/sessions/{sid}/invalid", json={"invalid": False})
     assert len(solve_rows(root)) == 1
+
+
+def test_worth_drilling_is_time_over_your_typical_case_times_how_often():
+    def row(sid, pll, ms):
+        r = _row(sid, "T 1", pll)
+        r["a"]["cfop"]["stages"][2]["time_ms"] = ms
+        return r
+
+    # 4 solves: T twice at 4 s, Ub and Ua at 2 s: the median PLL is 3 s
+    rows = [row("a", "T", 4000), row("b", "T", 4000), row("c", "Ub", 2000), row("d", "Ua", 2000)]
+    lib = {c["case"]: c for c in case_library(rows)["PLL"]}
+    assert lib["T"]["drill_ms"] == pytest.approx((4000 - 3000) * 2 / 4)  # 1 s slower, in half the solves
+    assert lib["Ub"]["drill_ms"] == 0.0  # faster than typical, and seen once
+    assert lib["Aa"]["drill_ms"] == 0.0 and lib["Aa"]["time"] is None  # never seen

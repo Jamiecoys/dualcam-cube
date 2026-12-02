@@ -115,9 +115,23 @@ async function load() {
       <div class="card"><h2>OLL cases (slowest first)</h2>${caseTable("OLL")}</div>
       <div class="card"><h2>PLL cases (slowest first)</h2>${caseTable("PLL")}</div>
     </div>
+    <div class="card" id="drill"></div>
     <div class="card"><h2>Times</h2>${trend(s.history)}</div>`;
 }
-load();
+// The cases costing the most time per solve (slower than your typical case, times how often they come up)
+async function drillCard() {
+  const lib = await (await fetch("/api/cases")).json();
+  const top = ["OLL", "PLL"].flatMap(k => lib[k].map(c => ({...c, kind: k}))).filter(c => c.drill_ms >= 10)
+    .sort((a, b) => b.drill_ms - a.drill_ms).slice(0, 5);
+  const el = document.getElementById("drill");
+  if (!el) return;
+  el.innerHTML = `<h2>Drill these: the cases costing you the most</h2>` + (top.length
+    ? `<table>${top.map(c => `<tr><td>${esc(c.kind)} ${esc(c.case)}</td><td class="n">~${(c.drill_ms / 1000).toFixed(2)} s per solve</td>
+        <td class="n">${c.n}× · ${fmt(c.time)} each</td></tr>`).join("")}</table>
+       <p class="note">Practise them on <a href="/cases#drill">Cases → Practice → My costliest</a>.</p>`
+    : `<p class="note">Not enough solves yet: a case counts once it has come up twice.</p>`);
+}
+load().then(drillCard);
 </script>
 </body>
 </html>

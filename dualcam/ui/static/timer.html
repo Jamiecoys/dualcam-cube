@@ -82,6 +82,10 @@
   .cam.off { opacity: .6; }
   .cam img { width: 100%; border-radius: 6px; display: block; background: #000; aspect-ratio: 16 / 9; object-fit: cover; }
   body:not(.setup) .cam img, body:not(.setup) .cam .detail, body:not(.setup) #overall { display: none; }
+  .place { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .place .bar { height: 6px; border-radius: 3px; background: var(--line); margin: 3px 0; overflow: hidden; }
+  .place .bar span { display: block; height: 100%; background: var(--warn); transition: width .4s; }
+  .place .bar span.good { background: var(--good, #2f855a); }
   .setupbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;
     font-size: 13px; color: var(--muted); }
   .cam .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
@@ -369,6 +373,24 @@ function confirmRemove(s) {
 }
 
 // ---- cameras: previews and the set-up check
+// Placement score: of the last ~15 checks (one a second in set-up), how many read at least one face on this camera.
+// Move the camera while doing a few turns as you would solving: the score follows. The target is the share of frames
+// this camera actually read while solving, over your last 10 solves.
+const placeHist = {};
+let readingHistory = {};
+async function loadReadingHistory() {
+  try { const r = await fetch("/api/live/reading-history"); if (r.ok) readingHistory = await r.json(); } catch (e) { /* none */ }
+}
+function placeHtml(cam, name) {
+  const h = placeHist[cam.cam] = (placeHist[cam.cam] || []).concat([cam.faces.length]).slice(-15);
+  const pct = Math.round(100 * h.filter(n => n > 0).length / h.length);
+  const avg = (h.reduce((a, b) => a + b, 0) / h.length).toFixed(1);
+  const past = readingHistory[name];
+  const good = past ? pct >= past.usable_pct : pct >= 70;
+  return `<div class="place">Placement: reads a face in <b>${pct}%</b> of checks · ${avg} faces on average (last ${h.length})
+    <div class="bar"><span class="${good ? "good" : ""}" style="width:${pct}%"></span></div>
+    ${past ? `Your last ${past.solves} solves: faces read in ${Math.round(past.usable_pct)}% of frames while solving` : ""}</div>`;
+}
 function renderCheck(c) {
   const ov = $("overall");
   ov.className = "overall " + (c.ready ? "ok" : "warn");
@@ -384,7 +406,8 @@ function renderCheck(c) {
     el.querySelector(".detail").innerHTML = `<div class="faces">${cam.faces.map(f =>
       `<span class="sw" title="${f}" style="background:${COLOURS[f]}"></span>`).join("") || "no face read"}
       ${cam.size != null ? ` · cube ${Math.round(cam.size * 100)}% of the picture` : ""}${cam.fps ? ` · ${cam.fps.toFixed(0)} fps` : ""}</div>
-      ${cam.advice.length ? `<ul>${cam.advice.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
+      ${cam.advice.length ? `<ul>${cam.advice.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+      ${placeHtml(cam, el.querySelector(".top b").textContent)}`;
   }
 }
 let verifyHits = {ok: 0, mismatch: 0};
@@ -542,7 +565,8 @@ async function init() {
     document.querySelectorAll("[data-camo]").forEach(b => b.onclick = openCamo);
     document.querySelectorAll("img[data-cam]").forEach(previewLoop);
     newScramble();
-    setInterval(check, 2500);
+    setInterval(() => { if (setupOn) check(); }, 1000);  // only in camera set-up: a second apart, for placing
+    loadReadingHistory();
     setInterval(verifyScramble, 1500);
     setInterval(status, 2000);
     check();
