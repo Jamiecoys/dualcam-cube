@@ -69,6 +69,9 @@
   twisty-player { width: 100%; height: 300px; }
   .viewopts { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .viewopts label { cursor: pointer; }
+  .viewopts .colours { display: inline-flex; align-items: center; gap: 6px; }
+  .viewopts .colours input { width: 70px; accent-color: var(--accent); }
+  .viewopts .colours span { min-width: 92px; text-align: right; }
   .scrub { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
   .scrub input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
   .scrub button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
@@ -213,7 +216,10 @@ async function show(id) {
         <twisty-player id="cube" control-panel="none" background="none" hint-facelets="none"></twisty-player>
         <div class="now" id="now"></div>
         <div class="viewopts" id="viewopts">
-          <label title="Every sticker bright (off: the current step's pieces bright, the rest dimmed)"><input type="checkbox" data-opt="full"> Full colour</label>
+          <label class="colours" title="How much of the cube is in colour">
+            <span id="colourName">Step</span>
+            <input type="range" id="colourLevel" min="0" max="2" step="1" value="1" aria-label="Colours: step only, dimmed, full">
+          </label>
           <label title="Turn the layers on the 3D cube as the moves play"><input type="checkbox" data-opt="animate"> Animate</label>
         </div>
         <div class="scrub" title="Move by move: every turn takes the same time, whatever the pace of the solve">
@@ -464,13 +470,16 @@ function tick() {
 
 // --- replay view options (remembered in this browser) ---
 const VIEW = (() => { try { return JSON.parse(localStorage.getItem("solves.view")) || {}; } catch { return {}; } })();
+const COLOUR_LEVELS = ["Step only", "Step + dimmed", "Full colour"];
+// the colour level (0–2); an older saved "full colour" tick counts as full
+const colourLevel = () => VIEW.colours != null ? VIEW.colours : VIEW.full ? 2 : 1;
 const FULL_MASK = "EDGES:------------,CORNERS:--------,CENTERS:------";
 function applyMask() {
   if (!P || P.cur < 0) return;
   const det = P.details[P.cur] || {};
-  // Full colour: every sticker bright. Otherwise the step's pieces bright and every other piece in its colour but
-  // dimmed (as in OLL and PLL), not greyed out
-  const mask = VIEW.full ? FULL_MASK : det.mask ? det.mask.replace(/I/g, "D") : null;
+  // 0: the step's pieces bright, solved ones dimmed, the rest grey; 1: the rest dimmed in colour too; 2: all bright
+  const level = colourLevel();
+  const mask = level === 2 ? FULL_MASK : level === 1 && det.mask ? det.mask.replace(/I/g, "D") : det.mask;
   if (mask) $("cube").experimentalStickeringMaskOrbits = mask;
 }
 function bindViewOpts() {
@@ -481,9 +490,17 @@ function bindViewOpts() {
     cb.onchange = () => {
       VIEW[cb.dataset.opt] = cb.checked;
       try { localStorage.setItem("solves.view", JSON.stringify(VIEW)); } catch {}
-      if (cb.dataset.opt === "full") applyMask();
     };
   });
+  const lvl = $("colourLevel");
+  lvl.value = colourLevel();
+  $("colourName").textContent = COLOUR_LEVELS[lvl.value];
+  lvl.oninput = () => {
+    VIEW.colours = +lvl.value;
+    $("colourName").textContent = COLOUR_LEVELS[lvl.value];
+    try { localStorage.setItem("solves.view", JSON.stringify(VIEW)); } catch {}
+    applyMask();
+  };
 }
 // --- move-by-move scrubbing: the 3D cube driven by a slider in turns (each turn the same time), not by the video
 function flatMoves() {
