@@ -195,7 +195,6 @@ async function show(id) {
         <div class="viewopts" id="viewopts">
           <label title="Every sticker in colour, not only the pieces of the current step"><input type="checkbox" data-opt="full"> Full colour</label>
           <label title="Turn the layers on the 3D cube as the moves play"><input type="checkbox" data-opt="animate"> Animate</label>
-          <label title="Turn the 3D view towards the face being turned"><input type="checkbox" data-opt="follow"> Follow</label>
         </div>
       </div>
     </div>
@@ -228,7 +227,9 @@ async function show(id) {
   P = { data, a, ts0: data.timestamps["0"] || [], ts1: data.timestamps["1"] || [], events: a.events, stages, details,
         t0: first.start_ms - first.recognition_ms - 400, t1: last.end_ms + 600, loop: false, speed: 1, cur: -1, shown: -2, shown_prev: -2 };
   await customElements.whenDefined("twisty-player");
-  $("cube").experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection}`;
+  // the replay in the cuber's view (cross colour on the bottom) when the analysis has it
+  P.view = a.view || null;
+  $("cube").experimentalSetupAlg = `${d.replay.setup} ${d.replay.inspection} ${P.view ? P.view.setup : ""}`;
   buildTimeline(); buildSteps(); buildCoach(a); wire(); bindViewOpts();
   seekTo(P.t0);
 }
@@ -416,12 +417,11 @@ function tick() {
     const cube = $("cube");
     const step = done === P.shown_prev + 1 && done > 0;  // one move on, playing forwards: animate that move
     if (step && VIEW.animate && cube.experimentalAddMove) {
-      cube.experimentalAddMove(P.events[done - 1].token, {cancel: false});
+      for (const tok of viewTokens(done - 1)) cube.experimentalAddMove(tok, {cancel: false});
     } else {
-      cube.alg = P.events.slice(0, done).map(e => e.token).join(" ");
+      cube.alg = P.events.slice(0, done).map((e, k) => viewTokens(k).join(" ")).join(" ");
       cube.timestamp = "end";
     }
-    if (done > 0 && VIEW.follow) follow(P.events[done - 1].token);
     P.shown_prev = done;
     document.querySelectorAll(".mv").forEach(m => {
       const k = +m.dataset.k;
@@ -452,34 +452,12 @@ function bindViewOpts() {
       VIEW[cb.dataset.opt] = cb.checked;
       try { localStorage.setItem("solves.view", JSON.stringify(VIEW)); } catch {}
       if (cb.dataset.opt === "full") applyMask();
-      if (cb.dataset.opt === "follow" && !cb.checked) orbit(31, 35);  // back to the usual view (U, F, R)
     };
   });
 }
-// The face a move turns, as seen in the replay (rotations are shown on the cube, so its faces are the cuber's)
-const FACE_OF = {R: "R", L: "L", U: "U", D: "D", F: "F", B: "B", M: "L", E: "D", S: "F"};
-const VIEW_OF = {U: [40, 35], D: [-40, 35], R: [25, 50], L: [25, -50], F: [25, 0], B: [25, 180]};
-function follow(token) {
-  const f = FACE_OF[token[0].toUpperCase()];
-  if (!f || "xyz".includes(token[0])) return;
-  orbit(...VIEW_OF[f]);
-}
-let orbitAnim = null;
-function orbit(lat, lon) {
-  const cube = $("cube");
-  if (!cube) return;
-  cube.cameraLatitudeLimit = 60;  // the default (35) would clamp the views of U and D
-  const lat0 = cube.cameraLatitude ?? 31, lon0 = cube.cameraLongitude ?? 35;
-  let dLon = ((lon - lon0 + 540) % 360) - 180;  // the short way round
-  const t0 = performance.now(), dur = 280;
-  cancelAnimationFrame(orbitAnim);
-  const stepf = now => {
-    const k = Math.min(1, (now - t0) / dur), e = k * (2 - k);
-    cube.cameraLatitude = lat0 + (lat - lat0) * e;
-    cube.cameraLongitude = lon0 + dLon * e;
-    if (k < 1) orbitAnim = requestAnimationFrame(stepf);
-  };
-  orbitAnim = requestAnimationFrame(stepf);
+// A move as the 3D cube shows it: in the cuber's view (none for a rotation the view absorbs), else as written
+function viewTokens(k) {
+  return P.view ? P.view.moves[k] || [] : [P.events[k].token];
 }
 
 loadList();

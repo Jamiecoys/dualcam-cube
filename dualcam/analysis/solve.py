@@ -150,6 +150,13 @@ def analyse(
                 state = state[_perm(tok)]
         out["oll_case"], out["pll_case"] = names.get("OLL"), names.get("PLL")
         out["cross"] = cross_summary(start_colours, stages, spans, turns)
+        from dualcam.analysis.cfop import COLOUR_NAMES
+        from dualcam.analysis.view import cuber_view
+
+        # the replay as the cuber sees it: cross colour on the bottom, their front in front
+        out["view"] = cuber_view(
+            f"{hold} {scramble} {inspection}", out["events"], COLOUR_NAMES.index(stages["cross_colour"])
+        )
         out["stage_details"] = stage_details(start_colours, stages)
         from dualcam.analysis.coach import step_labels
 
