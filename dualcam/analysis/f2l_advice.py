@@ -74,7 +74,8 @@ def variants(alg: str) -> set[str]:
     for mirror in (False, True):
         for back in (False, True):
             t = [_turn(x, _MIRROR, True) if mirror else x for x in toks]
-            t = [_turn(x, _BACK, False) if back else x for x in t]
+            # turned to the back (y2): faces swap, turns keep their direction; S and M follow F and L, which swap
+            t = [_turn(x, _BACK, x[0] in "SM") if back else x for x in t]
             out.add(" ".join(t))
     return out
 
@@ -173,6 +174,11 @@ def advise(setup: str, events: list[dict], stages: list[dict], lib, colour_names
             had = slots_solved(view)
             made = slots_solved(view.apply(" ".join(turns))) - had if turns else set()
             if len(made) != 1:  # no pair, or several at once (a misread stretch): nothing sound to compare
+                out[st["name"]] = {
+                    "note": "the moves read here finish no pair: some were misread, so no advice"
+                    if not made
+                    else f"the moves read here finish {len(made)} pairs at once: some were misread, so no advice"
+                }
                 cube = after
                 continue
             options = {}

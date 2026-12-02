@@ -111,6 +111,7 @@
           border: 1px solid var(--line); background: var(--panel); }
   .step.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .step .head { cursor: pointer; }
+  .why { text-align: left; max-width: 640px; margin: 10px auto 0; color: var(--ink); font-size: 13px; line-height: 1.5; }
   .f2l { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin: 2px 0 0; }
   .f2l b { color: var(--ink); } .f2l .save { color: #b7791f; } .f2l code { font-size: 12px; }
   .front { margin-top: 4px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
@@ -209,7 +210,7 @@ async function show(id) {
   const sm = data.summary;
   const time = sm.timer_ms != null ? (sm.penalty === "DNF" ? "DNF" : fmt(sm.timer_ms + (sm.penalty === "+2" ? 2000 : 0)) + (sm.penalty === "+2" ? "+" : "")) : a ? fmt(a.cfop.total_ms) : "–";
   const labels = (a && a.step_labels) || {};
-  $("view").innerHTML = !a ? notReady(id, d) : `
+  $("view").innerHTML = !a ? notReady(id, d, data.why) : `
     <div class="stats">
       <div><span>${sm.timer_ms != null ? "Time" : "Solve"}</span><div class="big">${time}</div></div>
       <div><span>Moves</span><div class="big">${a.cfop.moves}</div></div>
@@ -278,8 +279,9 @@ async function show(id) {
   seekTo(P.t0);
 }
 
-function notReady(id, d) {
-  return `<div class="card empty">${d ? (d.scramble_mismatch ? "The cube before the timer started did not match the written scramble (a turn may have been missed or reversed)." : "This solve could not be followed from start to end.") :
+function notReady(id, d, why) {
+  const reasons = why && why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : "";
+  return `<div class="card empty">${d ? (d.scramble_mismatch ? "The cube before the timer started did not match the written scramble (a turn may have been missed or reversed)." : "This solve could not be followed from start to end." + (reasons ? "<br><b>Why:</b>" : "")) + reasons :
     `Not reconstructed yet. <button id="process">Process this solve</button> <button id="processNext" title="Before the other solves waiting">Process next</button> <button id="skipProc" hidden>Stop</button>
      <div class="pbar" id="pbar" hidden><span></span></div>
      <div class="note" id="procNote">Reading and decoding take a few minutes; this page updates when it is done.</div>`}</div>`;
@@ -359,6 +361,7 @@ async function setFront(step, colour) {
 // would have been quickest to do then
 function f2lHtml(name) {
   const v = (P.a.f2l_advice || {})[name];
+  if (v && v.note) return `<div class="f2l"><span class="note">${esc(v.note)}</span></div>`;
   if (!v || !v.pair) return "";
   const kb = v.known_best, ch = v.cheapest;
   const parts = [`<b>${esc(v.pair)}</b> pair (${esc(v.slot)}): ${v.your_moves} moves`];

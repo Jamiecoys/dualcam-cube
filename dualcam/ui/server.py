@@ -199,6 +199,12 @@ def create_app(root: Path, rig=None, jobs=None, models_dir: Path | None = None) 
                 "inspection": analysis.get("inspection", "") if analysis else "",
             }
             out["decode"] = decoded
+        if out["decode"] is not None:
+            solve = next((p for p in out["decode"].get("parts", []) if p.get("name") == "solve"), None)
+            if not (solve and solve.get("met")) or out["decode"].get("scramble_mismatch"):
+                from dualcam.decode.diagnose import why_not_followed
+
+                out["why"] = why_not_followed(path, out["decode"])
         if (path / "processing.json").exists():
             out["processing"] = json.loads((path / "processing.json").read_text())
         return out
