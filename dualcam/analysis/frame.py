@@ -1,8 +1,10 @@
 """The solve's moves written as the cuber faces the cube: the cross colour on the bottom and, per step, the front the
 moves fit best. The cameras' idea of which face is in front can be off by a turn (moves written L, B where the cuber
 turned R, F); the moves themselves tell: a last-layer step is written in the hold where it reads as one of the cuber's
-algs, the other steps in the hold with the fewest B and L turns (cubers rarely turn the back). A y turn is written only
-where the front changes between steps; tilts the cameras saw (x, z) are left out, the cross colour staying down.
+algs, the other steps in the hold with the fewest unusual turns (B rarely after the cross); a back slot stays a
+back slot unless the moves clearly say the cube was turned. A y turn is written only where the front changes
+between steps; tilts the cameras saw (x, z) are left out, the cross colour staying down. A wide move left unbalanced
+(a lone l) tilts the frame: the next step starts with the rotation that puts the cross colour back down.
 """
 
 from __future__ import annotations
@@ -16,6 +18,9 @@ _Y = ["", "y", "y2", "y'"]
 # up only in the cross (the cuber's own words): after it, a B means the front was taken wrong
 _COST = {"R": 0.0, "U": 0.0, "F": 0.3, "L": 0.6, "D": 0.6, "B": 6.0}
 _COST_CROSS = {**_COST, "B": 0.6}
+# A y between steps must be earned: cubers often solve a pair in a back slot without turning the cube, so the front
+# changes only when the moves read clearly better in the new hold (about two unusual turns fewer)
+ROTATE_COST = 1.5
 
 
 def _face(tok: str) -> str:
@@ -92,16 +97,21 @@ def rewrite(setup: str, events: list[dict], stages: list[dict], cross: int, algs
         k += len(seg)
         if not seg:
             continue
+        # a wide move left unbalanced may have tilted the frame: the cross colour back down first
+        f = _centres(view)["F"]
+        upright = _settle(view, cross, f if side(f) else None)
+        base = view.apply(upright) if upright else view
         best = None
         for y in _Y:
-            toks, c2, v2 = _write(cuber, view.apply(y) if y else view, seg)
+            toks, c2, v2 = _write(cuber, base.apply(y) if y else base, seg)
             score = _score([t for t in toks if t], parsed.get(st["name"], []), st["name"] == "cross")
-            score += 0.01 if y else 0.0
+            score += ROTATE_COST if y else 0.0
             if best is None or score < best[0]:
                 best = (score, y, toks, c2, v2)
         _, y, toks, cuber, view = best
-        if y:
-            out.append({"t": seg[0]["t"] - 1.0, "token": y, "kind": "rotation"})
+        turn = format_alg(parse_alg(f"{upright} {y}")) if upright or y else ""
+        if turn:
+            out.append({"t": seg[0]["t"] - 1.0, "token": turn, "kind": "rotation"})
         for e, tok in zip(seg, toks, strict=True):
             if tok:
                 out.append({"t": e["t"], "token": tok, "kind": e["kind"]})
