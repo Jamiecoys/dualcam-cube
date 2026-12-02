@@ -309,9 +309,20 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
     cams = system_cameras()
     sources = []
+
+    def first(spec: str, found) -> int:
+        """A camera given as alternatives in order ("camo,iphone": Camo over USB, else the iPhone over Continuity)."""
+        errors = []
+        for part in spec.split(","):
+            try:
+                return resolve(part.strip(), found)
+            except ValueError as e:
+                errors.append(str(e))
+        raise ValueError("; ".join(errors))
+
     for spec in (args.cam0, args.cam1):
         try:
-            index = resolve(spec, cams)
+            index = first(spec, cams)
             name = cams[index].name if index < len(cams) else f"camera {index}"
             sources.append((name, index, lambda i=index: open_opencv(i, args.width, args.height, args.fps)))
         except ValueError as e:  # not listed now (an iPhone asleep): kept in its place, the app retries it
@@ -327,8 +338,11 @@ def _cmd_app(args: argparse.Namespace) -> int:
         """Find a camera again by its exact name (macOS renumbers cameras as they come and go) and open it."""
         found = system_cameras()
         index = next((i for i, c in enumerate(found) if c.name == name), None)
-        if index is None:  # asked for by part of its name ("iphone") when it was missing at start
-            index = next((i for i, c in enumerate(found) if name.lower() in c.name.lower()), None)
+        if index is None:  # asked for by part of its name ("camo,iphone") when it was missing at start
+            try:
+                index = first(name, found)
+            except ValueError:
+                index = None
         if index is None:
             raise RuntimeError("macOS does not list it: keep the phone near the Mac, Wi-Fi and Bluetooth on")
         return index, open_opencv(index, args.width, args.height, args.fps), found[index].name
@@ -425,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", type=Path, default=Path("data/sessions"))
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--cam0", default="facetime")
-    ap.add_argument("--cam1", default="iphone")
+    ap.add_argument("--cam1", default="camo,iphone", help="name parts, in order of preference")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--fps", type=int, default=30)
